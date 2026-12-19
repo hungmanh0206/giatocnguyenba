@@ -145,6 +145,7 @@ export function StatsPage() {
       <div className="container page-space">
         <div className="page-heading">
           <div>
+            <div className="eyebrow">DÒNG HỌ QUA CON SỐ</div>
             <h1>Thống kê gia phả</h1>
             <p>Số liệu tính trực tiếp từ các hồ sơ đang có.</p>
           </div>

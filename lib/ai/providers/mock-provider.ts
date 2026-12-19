@@ -132,6 +132,21 @@ function ambiguityAnswer(ambiguities: NonNullable<AIProviderRequest['context']['
   return `Mình chưa thể tự chọn người vì gia phả có tên trùng nhau. ${groups.join('\n\n')}\n\nBạn hãy cho biết thêm đời, năm sinh, chi họ hoặc tên cha/mẹ.`;
 }
 
+function asksForAddressing(message: string) {
+  // Asked about the relationship itself, the longer answer covers both.
+  return /gọi|xưng hô|danh xưng/i.test(message) && !/quan hệ/i.test(message);
+}
+
+/** Today's or tomorrow's date needs no AI model. */
+export function structuredCalendarAnswer(input: AIProviderRequest) {
+  const calendar = input.context.calendar;
+  if (!calendar || calendar.selectedActivity || calendar.dateRangeStatus) return null;
+  const query = normalise(input.message);
+  return /(hom nay|ngay mai).*(ngay bao nhieu|ngay may|mung may|am lich|thu may|can chi)|(ngay bao nhieu|ngay may|am lich).*(hom nay|ngay mai)/.test(query)
+    ? calendarAnswer(input)
+    : null;
+}
+
 export function structuredGenealogyAnswer(input: AIProviderRequest) {
   const genealogy = input.context.genealogy;
   if (!genealogy) return null;
@@ -140,6 +155,14 @@ export function structuredGenealogyAnswer(input: AIProviderRequest) {
   if (ambiguity) return ambiguity;
   const founder = genealogy.founder ? founderAnswer(input.message, genealogy.founder) : null;
   if (founder) return founder;
+  if (genealogy.addressing && asksForAddressing(input.message)) {
+    const { from, to, fromCallsTo, toCallsFrom, notes } = genealogy.addressing;
+    return [
+      `**${from} gọi ${to} là ${fromCallsTo.toLocaleLowerCase('vi')}.**`,
+      toCallsFrom ? `Ngược lại, ${to} gọi ${from} là ${toCallsFrom.toLocaleLowerCase('vi')}.` : '',
+      ...notes,
+    ].filter(Boolean).join('\n\n');
+  }
   if (genealogy.relationship) return formatRelationshipAnswer(genealogy.relationship);
 
   const person = genealogy.people[0];
@@ -274,6 +297,7 @@ export class MockProvider implements AIProvider {
         .join('; ');
       return { answer: `Các ngày tưởng niệm sắp tới: ${events}.`, provider: 'mock' };
     }
+    if (input.context.calendar) return { answer: calendarAnswer(input), provider: 'mock' };
     return { answer: generalAnswer(input), provider: 'mock' };
   }
 }

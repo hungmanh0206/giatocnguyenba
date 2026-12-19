@@ -73,7 +73,7 @@ function DialogContent({
             }
           >
             {closeIcon || <CloseIcon />}
-            <span className="sr-only">Close</span>
+            <span className="sr-only">Đóng</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>

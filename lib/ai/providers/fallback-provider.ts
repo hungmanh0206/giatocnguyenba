@@ -5,11 +5,18 @@ export class FallbackProvider implements AIProvider {
   constructor(
     private readonly primary: AIProvider,
     private readonly fallback: AIProvider,
+    /** Part of the remaining time the primary may use. */
+    private readonly primaryShare = 1,
   ) {}
 
   async generate(input: AIProviderRequest): Promise<AIProviderResponse> {
     try {
-      return await this.primary.generate(input);
+      const now = Date.now();
+      return await this.primary.generate(
+        input.deadlineAt === undefined
+          ? input
+          : { ...input, deadlineAt: now + (input.deadlineAt - now) * this.primaryShare },
+      );
     } catch (error) {
       if (
         !(error instanceof AIProviderError) ||

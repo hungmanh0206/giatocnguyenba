@@ -233,7 +233,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     if (error) return error;
 
     if (firebaseConfigurationError) return firebaseConfigurationError;
-    if (!isFirebaseConfigured || connection.mode === 'demo') {
+    if (!isFirebaseConfigured) {
       setMembers((current) => upsertMemberAndLinks(current, person));
       return null;
     }
@@ -263,7 +263,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     const deletionError = memberDeletionError(person, members);
     if (deletionError) return deletionError;
     if (firebaseConfigurationError) return firebaseConfigurationError;
-    if (!isFirebaseConfigured || connection.mode === 'demo') {
+    if (!isFirebaseConfigured) {
       setMembers((current) => removeMemberAndLinks(current, memberId));
       return null;
     }

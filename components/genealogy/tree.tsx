@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -23,7 +23,6 @@ import {
   branchName,
   memberBranchName,
   memberName,
-  memberYearRange,
   searchMembers,
   type Member,
 } from '@/lib/family';
@@ -42,11 +41,15 @@ import {
   scopeMembers,
   type TreeScope,
 } from '@/lib/tree-view';
+import { buildMindmap, householdsAbove } from '@/lib/mindmap';
 import { Avatar } from './home';
 import { HeritageIcon } from './heritage-icon';
 import { MembersPage, QuickView } from './members';
+import { Footer } from './header';
 import { Choice, branchOptions, generationOptions, SearchBox } from './common';
 import { KinshipPage } from './kinship';
+import { Mindmap } from './mindmap';
+import { PersonArea } from './person-area';
 import { StatsPage } from './stats';
 import { TreeOptions } from './tree-options';
 import { useFamily } from './provider';
@@ -85,43 +88,6 @@ function FamilyBranchEdge({ id, data, style }: EdgeProps<FamilyBranchEdgeType>) 
       }}
     />
   ));
-}
-
-function PersonArea({
-  person,
-  role,
-  selected,
-  highlighted,
-  dimmed,
-  onSelect,
-}: {
-  person: Member;
-  role?: string;
-  selected: boolean;
-  highlighted: boolean;
-  dimmed: boolean;
-  onSelect: (person: Member) => void;
-}) {
-  return (
-    <button
-      className={`family-member-area nodrag nopan ${selected ? 'is-selected' : ''} ${highlighted ? 'is-highlighted' : ''} ${dimmed ? 'is-dimmed' : ''}`}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onSelect(person);
-      }}
-      aria-label={`${memberName(person)}${role ? `, ${role}` : ''}, đời ${person.generation}`}
-    >
-      <Avatar person={person} />
-      <span className="family-member-copy">
-        {role && <span className="family-member-role">{role}</span>}
-        <strong>{memberName(person)}</strong>
-        <span className="family-member-years">
-          {memberYearRange(person)}
-        </span>
-      </span>
-    </button>
-  );
 }
 
 function FamilyUnitNodeCard({ data }: Pick<NodeProps<FamilyUnitNode>, 'data'>) {
@@ -266,6 +232,7 @@ export function TreePage() {
       {activeTab === 'members' && <MembersPage embedded />}
       {activeTab === 'kinship' && <KinshipPage />}
       {activeTab === 'stats' && <StatsPage />}
+      {(activeTab === 'kinship' || activeTab === 'stats') && <Footer />}
       {activeTab === 'tree' && (
         <ReactFlowProvider>
           <TreeCanvas />
@@ -283,21 +250,30 @@ type TreeFocus = {
   duration: number;
 };
 
+/** The mindmap opens with this many generations, so it starts short. */
+const MINDMAP_GENERATIONS = 3;
+
 function TreeCanvas() {
   const { members } = useFamily();
   const params = useSearchParams();
   const router = useRouter();
   const selectedPersonParam = params.get('person');
+  const mindmap = params.get('view') === 'mindmap';
   const [query, setQuery] = useState('');
   const [branch, setBranch] = useState('all');
   const [generation, setGeneration] = useState(params.get('generation') || 'all');
   const [scope, setScope] = useState<TreeScope>(FULL_TREE);
-  const [depth, setDepth] = useState('all');
+  const [treeDepth, setTreeDepth] = useState('all');
+  // null: the generations the mindmap opens with.
+  const [mindmapDepth, setMindmapDepth] = useState<string | null>(null);
   const [compact, setCompact] = useState(true);
   const [focus, setFocus] = useState<TreeFocus | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Member | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [treeCollapsed, setTreeCollapsed] = useState<Set<string>>(new Set());
+  const [mindmapCollapsed, setMindmapCollapsed] = useState<Set<string> | null>(null);
+  const [mindmapTarget, setMindmapTarget] = useState<string | null>(null);
+  const clearMindmapTarget = useCallback(() => setMindmapTarget(null), []);
   const [zoom, setZoom] = useState(1);
   const [full, setFull] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -307,6 +283,19 @@ function TreeCanvas() {
   const initialTreeLayout = useRef(false);
   const flow = useReactFlow();
   const scopedMembers = useMemo(() => scopeMembers(members, scope), [members, scope]);
+  // Households and links only; the mindmap has no coordinates of its own.
+  const outline = useMemo(() => layoutFamily(scopedMembers), [scopedMembers]);
+  const mindmapNodes = useMemo(
+    () => buildMindmap(outline.groups, outline.links),
+    [outline],
+  );
+  const firstGeneration = Math.min(...outline.groups.map((group) => group.generation));
+  const openedGeneration = firstGeneration + MINDMAP_GENERATIONS - 1;
+  const mindmapStart = useMemo(
+    () => collapseAtGeneration(outline.groups, outline.links, openedGeneration),
+    [openedGeneration, outline],
+  );
+  const collapsed = mindmap ? mindmapCollapsed || mindmapStart : treeCollapsed;
   const model = useMemo(
     () => layoutFamily(scopedMembers, collapsed, { compact }),
     [collapsed, compact, scopedMembers],
@@ -400,47 +389,156 @@ function TreeCanvas() {
   const changeScope = useCallback(
     (next: TreeScope) => {
       setScope(next);
+      setMindmapCollapsed(null);
+      setMindmapDepth(null);
       setSelected(null);
       showWholeTree();
     },
     [showWholeTree],
   );
 
+  const defaultDepth = !mindmap
+    ? 'all'
+    : openedGeneration < maxGeneration
+      ? String(openedGeneration)
+      : 'all';
+  const depth = mindmap ? mindmapDepth || defaultDepth : treeDepth;
+
   function changeDepth(value: string) {
-    setDepth(value);
-    setCollapsed(
+    const next =
       value === 'all'
-        ? new Set()
-        : collapseAtGeneration(model.groups, model.links, Number(value)),
-    );
+        ? new Set<string>()
+        : collapseAtGeneration(model.groups, model.links, Number(value));
+    if (mindmap) {
+      setMindmapDepth(value);
+      setMindmapCollapsed(next);
+      return;
+    }
+    setTreeDepth(value);
+    setTreeCollapsed(next);
     showWholeTree();
+  }
+
+  const toggleHousehold = useCallback(
+    (id: string) => {
+      const next = new Set(collapsed);
+      if (!next.delete(id)) next.add(id);
+      if (mindmap) setMindmapCollapsed(next);
+      else setTreeCollapsed(next);
+    },
+    [collapsed, mindmap],
+  );
+
+  /** Opens the mindmap far enough to show these people. */
+  const reveal = useCallback(
+    (personIds: Iterable<string>) => {
+      const above = householdsAbove(personIds, outline.groups, outline.links);
+      setMindmapCollapsed(
+        new Set([...(mindmapCollapsed || mindmapStart)].filter((id) => !above.has(id))),
+      );
+    },
+    [mindmapCollapsed, mindmapStart, outline],
+  );
+
+  function filterMatches(nextBranch: string, nextGeneration: string) {
+    if (nextBranch === 'all' && nextGeneration === 'all') return [];
+    return scopedMembers
+      .filter(
+        (member) =>
+          (nextBranch === 'all' || member.branch === Number(nextBranch)) &&
+          (nextGeneration === 'all' || member.generation === Number(nextGeneration)),
+      )
+      .map((member) => member.id);
+  }
+
+  function changeBranch(value: string) {
+    setBranch(value);
+    if (mindmap) reveal(filterMatches(value, generation));
+  }
+
+  function changeGeneration(value: string) {
+    setGeneration(value);
+    if (mindmap) reveal(filterMatches(branch, value));
+  }
+
+  /** Changes the address without adding a step to the browser history. */
+  const replaceParams = useCallback(
+    (change: (next: URLSearchParams) => void) => {
+      const next = new URLSearchParams(params.toString());
+      change(next);
+      const search = next.toString();
+      router.replace(search ? `/family-tree?${search}` : '/family-tree', { scroll: false });
+    },
+    [params, router],
+  );
+
+  function changeView(toMindmap: boolean) {
+    if (toMindmap === mindmap) return;
+    if (toMindmap) {
+      const shown = selected?.id || connection?.[0].personId || null;
+      reveal([
+        ...(connectionIds || filterMatches(branch, generation)),
+        ...(shown ? [shown] : []),
+      ]);
+      setMindmapTarget(shown);
+    } else {
+      // The canvas is mounted again and frames itself when it is ready.
+      setReady(false);
+      if (selected) {
+        setTreeCollapsed(new Set());
+        setTreeDepth('all');
+        setFocus({ ids: [selected.id], minZoom: MIN_ZOOM, maxZoom: 0.98, duration: 0 });
+      } else {
+        const phone = window.matchMedia('(max-width: 720px)').matches;
+        showWholeTree(phone ? 0.2 : MIN_ZOOM, 0);
+      }
+    }
+    replaceParams((next) => {
+      next.delete('person');
+      if (toMindmap) next.set('view', 'mindmap');
+      else next.delete('view');
+    });
   }
 
   const focusPerson = useCallback(
     (person: Member, showQuickView = true) => {
-      setCollapsed(new Set());
-      setDepth('all');
-      if (!model.visibleMemberIds.has(person.id)) setScope(FULL_TREE);
+      const inScope = model.visibleMemberIds.has(person.id);
+      if (!inScope) setScope(FULL_TREE);
       setSelected(showQuickView ? person : null);
       setQuery('');
+      if (mindmap) {
+        // Out of scope the rows are about to change, so every row is opened.
+        if (inScope) reveal([person.id]);
+        else setMindmapCollapsed(new Set());
+        setMindmapTarget(person.id);
+        return;
+      }
+      setTreeCollapsed(new Set());
+      setTreeDepth('all');
       setFocus({ ids: [person.id], minZoom: MIN_ZOOM, maxZoom: 0.98, duration: 450 });
     },
-    [model.visibleMemberIds],
+    [mindmap, model.visibleMemberIds, reveal],
   );
 
   const selectPerson = useCallback(
     (person: Member) => {
       if (window.matchMedia('(max-width: 767px)').matches) {
+        if (mindmap) {
+          // So that going back returns to this person, not to the top.
+          const next = new URLSearchParams(params.toString());
+          next.set('person', person.id);
+          window.history.replaceState(null, '', `/family-tree?${next}`);
+        }
         router.push(`/members/${person.id}`);
         return;
       }
       focusPerson(person);
     },
-    [focusPerson, router],
+    [focusPerson, mindmap, params, router],
   );
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready && !mindmap) return;
     const id = selectedPersonParam;
     if (!id) {
       dismissedPersonId.current = null;
@@ -467,7 +565,7 @@ function TreeCanvas() {
       focusPerson(person, false);
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusPerson, members, ready, selectedPersonParam]);
+  }, [focusPerson, members, mindmap, ready, selectedPersonParam]);
 
   const closeQuickView = useCallback(() => {
     const id = selectedPersonParam;
@@ -478,13 +576,8 @@ function TreeCanvas() {
     setSelected(null);
     if (!id) return;
 
-    const next = new URLSearchParams(params.toString());
-    next.delete('person');
-    const search = next.toString();
-    router.replace(search ? `/family-tree?${search}` : '/family-tree', {
-      scroll: false,
-    });
-  }, [params, router, selectedPersonParam]);
+    replaceParams((next) => next.delete('person'));
+  }, [replaceParams, selectedPersonParam]);
 
   useEffect(() => {
     if (!ready || initialTreeLayout.current) return;
@@ -498,8 +591,8 @@ function TreeCanvas() {
   useEffect(() => {
     if (!ready || !connectionIds) return;
     setScope(FULL_TREE);
-    setCollapsed(new Set());
-    setDepth('all');
+    setTreeCollapsed(new Set());
+    setTreeDepth('all');
     setFocus({ ids: [...connectionIds], minZoom: MIN_ZOOM, maxZoom: 0.98, duration: 450 });
   }, [connectionIds, ready]);
 
@@ -536,13 +629,7 @@ function TreeCanvas() {
       collapsed: collapsed.has(group.id),
       hasChildren: model.links.some((link) => link.source === group.id),
       select: selectPerson,
-      collapse: (id) =>
-        setCollapsed((current) => {
-          const next = new Set(current);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
-          return next;
-        }),
+      collapse: toggleHousehold,
     },
   }));
   const leftEdge = Math.min(...model.groups.map((group) => group.x), 0);
@@ -573,7 +660,8 @@ function TreeCanvas() {
     hidden:
       hidden.has(connector.source) || connector.targets.every((id) => hidden.has(id)),
     data: { lines: connector.lines },
-    style: { strokeWidth: 1.35 },
+    // Never thinner than one pixel on screen, or lines vanish when zoomed out.
+    style: { strokeWidth: 'max(1.35px, calc(1px / var(--tree-zoom, 1)))' },
   }));
   const scopeRoot = scope.rootId && members.find((member) => member.id === scope.rootId);
   const shownCount = model.groups
@@ -582,14 +670,18 @@ function TreeCanvas() {
   const found = treeMembers.filter((member) => searchMatchIds.has(member.id)).slice(0, 6);
 
   function reset() {
-    setCollapsed(new Set());
+    setTreeCollapsed(new Set());
+    setMindmapCollapsed(null);
+    setMindmapDepth(null);
     setBranch('all');
     setGeneration('all');
     setQuery('');
     setSelected(null);
     setScope(FULL_TREE);
-    setDepth('all');
-    if (params.size) router.replace('/family-tree', { scroll: false });
+    setTreeDepth('all');
+    if (params.size) {
+      router.replace(mindmap ? '/family-tree?view=mindmap' : '/family-tree', { scroll: false });
+    }
     showWholeTree();
   }
 
@@ -607,9 +699,17 @@ function TreeCanvas() {
               <small>
                 {scopeRoot ? `Nhánh ${memberName(scopeRoot)}` : 'Họ Nguyễn Bá'} ·{' '}
                 {isFullTree(scope) && !collapsed.size
-                  ? `${treeMembers.length} người được ghi nhận`
-                  : `đang hiện ${shownCount}/${members.length} người`}
+                  ? `${treeMembers.length} người`
+                  : `hiện ${shownCount}/${members.length} người`}
               </small>
+            </div>
+            <div className="tree-view-switch" role="group" aria-label="Kiểu xem gia phả">
+              <button type="button" aria-pressed={!mindmap} onClick={() => changeView(false)}>
+                Sơ đồ
+              </button>
+              <button type="button" aria-pressed={mindmap} onClick={() => changeView(true)}>
+                Mindmap
+              </button>
             </div>
           </div>
           <div className="tree-toolbar-actions">
@@ -646,13 +746,13 @@ function TreeCanvas() {
             <Choice
               label="Lọc chi"
               value={branch}
-              onChange={setBranch}
+              onChange={changeBranch}
               options={branchOptions}
             />
             <Choice
               label="Lọc đời"
               value={generation}
-              onChange={setGeneration}
+              onChange={changeGeneration}
               options={generationOptions.filter(
                 (option) =>
                   option.value === 'all' || Number(option.value) <= maxGeneration,
@@ -663,6 +763,8 @@ function TreeCanvas() {
               scope={scope}
               onScopeChange={changeScope}
               depth={depth}
+              defaultDepth={defaultDepth}
+              mindmap={mindmap}
               onDepthChange={changeDepth}
               maxGeneration={maxGeneration}
               compact={compact}
@@ -670,88 +772,111 @@ function TreeCanvas() {
                 setCompact(value);
                 showWholeTree();
               }}
-              drawing={() => ({
-                groups: model.groups,
-                links: model.links,
-                lanes: model.generationLanes,
-                hidden,
-                members,
-                title: scopeRoot ? `Nhánh ${memberName(scopeRoot)}` : 'Gia phả họ Nguyễn Bá',
-                subtitle: `${shownCount} người · Lập ngày ${new Date().toLocaleDateString('vi-VN')}`,
-              })}
+              canvas={canvas}
             />
           </div>
         </div>
       </div>
       <div
         className="tree-canvas"
+        style={{ '--tree-zoom': zoom } as CSSProperties}
         ref={canvas}
         onKeyDown={(event) => {
-          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          if (mindmap || event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key === '+' || event.key === '=') void flow.zoomIn({ duration: 200 });
           else if (event.key === '-') void flow.zoomOut({ duration: 200 });
           else if (event.key === '0') showWholeTree();
         }}
       >
-        <div className="tree-legend" aria-label="Cách đọc cây gia phả">
-          <strong>Cách đọc cây</strong>
-          <div>
-            <span>
-              <i className="tree-legend-line" /> Thành viên dòng họ ở trên
-            </span>
-            <span>
-              <i className="tree-legend-line is-dashed" /> Nhánh ngoại hoặc vợ hai theo gia phả
-            </span>
-          </div>
-        </div>
-        <ReactFlow
-          nodes={[...familyNodes, ...generationNodes]}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          nodesConnectable={false}
-          nodesDraggable={false}
-          elementsSelectable={false}
-          minZoom={MIN_ZOOM}
-          maxZoom={1.8}
-          onInit={(instance) => {
-            setReady(true);
-          }}
-          onMove={(_, viewport) => setZoom(viewport.zoom)}
-        >
-          <Background color="#d8d1c3" gap={28} size={1} />
-        </ReactFlow>
+        {mindmap ? (
+          <Mindmap
+            nodes={mindmapNodes}
+            members={members}
+            collapsed={collapsed}
+            onToggle={toggleHousehold}
+            selected={selected?.id || null}
+            highlighted={hasActiveEmphasis ? highlightedMemberIds : null}
+            onSelect={selectPerson}
+            target={mindmapTarget}
+            onTargetShown={clearMindmapTarget}
+          />
+        ) : (
+          <>
+            <div className="tree-legend" aria-label="Cách đọc cây gia phả">
+              <strong>Cách đọc cây</strong>
+              <div>
+                <span>
+                  <i className="tree-legend-line" /> Thành viên dòng họ ở trên
+                </span>
+                <span>
+                  <i className="tree-legend-line is-dashed" /> Nhánh ngoại hoặc vợ hai theo gia phả
+                </span>
+              </div>
+            </div>
+            <ReactFlow
+              nodes={[...familyNodes, ...generationNodes]}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              nodesConnectable={false}
+              nodesDraggable={false}
+              elementsSelectable={false}
+              minZoom={MIN_ZOOM}
+              maxZoom={1.8}
+              onInit={(instance) => {
+                setReady(true);
+              }}
+              onMove={(_, viewport) => setZoom(viewport.zoom)}
+            >
+              <Background color="#d8d1c3" gap={28} size={1} />
+            </ReactFlow>
+          </>
+        )}
         <div className="tree-controls">
-          <Button
-            variant="ghost"
-            className="icon-button"
-            onClick={() => flow.zoomOut({ duration: 200 })}
-            title="Thu nhỏ"
-            aria-label="Thu nhỏ"
-          >
-            <HeritageIcon name="zoom-out" size={19} />
-          </Button>
-          <output>{Math.round(zoom * 100)}%</output>
-          <Button
-            variant="ghost"
-            className="icon-button"
-            onClick={() => flow.zoomIn({ duration: 200 })}
-            title="Phóng to"
-            aria-label="Phóng to"
-          >
-            <HeritageIcon name="zoom-in" size={19} />
-          </Button>
-          <span />
-          <Button
-            variant="ghost"
-            className="icon-button"
-            onClick={() => showWholeTree()}
-            title="Vừa màn hình"
-            aria-label="Vừa màn hình"
-          >
-            <HeritageIcon name="fit-view" size={19} />
-          </Button>
-          <span />
+          {mindmap ? (
+            <>
+              <Button variant="ghost" onClick={() => changeDepth('all')}>
+                Mở hết
+              </Button>
+              <Button variant="ghost" onClick={() => changeDepth(defaultDepth)}>
+                Thu gọn
+              </Button>
+              <span />
+            </>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                className="icon-button"
+                onClick={() => flow.zoomOut({ duration: 200 })}
+                title="Thu nhỏ"
+                aria-label="Thu nhỏ"
+              >
+                <HeritageIcon name="zoom-out" size={19} />
+              </Button>
+              <output>{Math.round(zoom * 100)}%</output>
+              <Button
+                variant="ghost"
+                className="icon-button"
+                onClick={() => flow.zoomIn({ duration: 200 })}
+                title="Phóng to"
+                aria-label="Phóng to"
+              >
+                <HeritageIcon name="zoom-in" size={19} />
+              </Button>
+              <span />
+              <Button
+                variant="ghost"
+                className="icon-button"
+                onClick={() => showWholeTree()}
+                title="Vừa màn hình"
+                aria-label="Vừa màn hình"
+              >
+                <HeritageIcon name="fit-view" size={19} />
+              </Button>
+              <span />
+            </>
+          )}
           <Button
             variant="ghost"
             className="icon-button"
@@ -793,7 +918,12 @@ function TreeCanvas() {
               variant="ghost"
               size="icon"
               aria-label="Bỏ làm nổi bật đường liên hệ"
-              onClick={() => router.replace('/family-tree', { scroll: false })}
+              onClick={() =>
+                replaceParams((next) => {
+                  next.delete('from');
+                  next.delete('to');
+                })
+              }
             >
               <HeritageIcon name="close" size={18} />
             </Button>

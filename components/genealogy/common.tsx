@@ -135,6 +135,7 @@ export function SearchBox({
       <HeritageIcon name="search" size={19} />
       <Input
         aria-label={ariaLabel}
+        placeholder={ariaLabel}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />

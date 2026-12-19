@@ -23,14 +23,14 @@ export async function GET(request: Request) {
   const year = rawYear ? numberInRange(rawYear, 0) || null : null;
 
   try {
-    const { photos, total } = await listGalleryPhotos({
+    const { photos, total, years } = await listGalleryPhotos({
       limit,
       page: numberInRange(params.get('page'), 1),
       search,
       year,
     });
     return NextResponse.json(
-      { status: 'ready', photos, total },
+      { status: 'ready', photos, total, years },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error) {

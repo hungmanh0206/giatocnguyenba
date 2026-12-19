@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  galleryErrorStatus,
   isExpectedGalleryError,
   requireSuperAdmin,
   uploadSignature,
@@ -19,6 +20,6 @@ export async function POST(request: Request) {
     const message = isExpectedGalleryError(error)
       ? error.message
       : 'Không thể khởi tạo phiên tải ảnh.';
-    return NextResponse.json({ message }, { status: 403 });
+    return NextResponse.json({ message }, { status: galleryErrorStatus(error) });
   }
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   createGalleryPhoto,
+  galleryErrorStatus,
   isExpectedGalleryError,
   requireSuperAdmin,
 } from '@/lib/gallery/server';
@@ -18,6 +19,6 @@ export async function POST(request: Request) {
     const message = isExpectedGalleryError(error)
       ? error.message
       : 'Không thể lưu thông tin ảnh.';
-    return NextResponse.json({ message }, { status: 400 });
+    return NextResponse.json({ message }, { status: galleryErrorStatus(error) });
   }
 }

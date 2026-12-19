@@ -5,6 +5,7 @@ import { MotionProvider } from '@/components/genealogy/motion-provider';
 import { GenealogyTools } from '@/components/genealogy/webmcp';
 import { AIAssistantProvider } from '@/components/ai/ai-assistant-provider';
 import './globals.css';
+import './design-system.css';
 
 export const metadata: Metadata = {
   title: 'Gia phả họ Nguyễn Bá',

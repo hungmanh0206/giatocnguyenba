@@ -126,6 +126,7 @@ export function KinshipPage() {
       <div className="container page-space">
         <div className="page-heading">
           <div>
+            <div className="eyebrow">GỌI SAO CHO ĐÚNG VAI</div>
             <h1>Tra cứu danh xưng</h1>
             <p>Chọn hai người để biết họ gọi nhau là gì và liên hệ qua ai.</p>
           </div>

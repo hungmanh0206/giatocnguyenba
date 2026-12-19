@@ -51,14 +51,29 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
   const isMobile = useIsMobile();
   const params = useSearchParams();
   const [query, setQuery] = useState(params.get('q') || '');
-  const [branch, setBranch] = useState('all');
-  const [generation, setGeneration] = useState('all');
-  const [view, setView] = useState('grid');
+  const [branch, setBranch] = useState(params.get('branch') || 'all');
+  const [generation, setGeneration] = useState(params.get('generation') || 'all');
+  const [view, setView] = useState(params.get('view') === 'list' ? 'list' : 'grid');
   const [pageSize, setPageSize] = useState('10');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(Math.max(1, Number(params.get('page')) || 1));
+  /** Any new filter starts again at the first page. */
+  const fromFirstPage =
+    <T,>(change: (value: T) => void) =>
+    (value: T) => {
+      change(value);
+      setPage(1);
+    };
+  // Kept in the address, so going back from a profile returns to the same list.
   useEffect(() => {
-    setPage(1);
-  }, [query, branch, generation, pageSize, view, isMobile]);
+    if (!embedded) return;
+    const next = new URLSearchParams({ tab: 'members' });
+    if (query.trim()) next.set('q', query.trim());
+    if (branch !== 'all') next.set('branch', branch);
+    if (generation !== 'all') next.set('generation', generation);
+    if (view === 'list') next.set('view', view);
+    if (page > 1) next.set('page', String(page));
+    window.history.replaceState(null, '', `/family-tree?${next}`);
+  }, [branch, embedded, generation, page, query, view]);
   const filtered = searchMembers(members, query)
     .filter(
       (p) =>
@@ -67,7 +82,9 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
     )
     .sort(
       (a, b) =>
-        a.generation - b.generation || memberSortYear(a) - memberSortYear(b),
+        a.generation - b.generation ||
+        memberSortYear(a) - memberSortYear(b) ||
+        Number(!!b.isClanMember) - Number(!!a.isClanMember),
     );
   const generationCount = members.length
     ? Math.max(...members.map((member) => member.generation))
@@ -98,17 +115,17 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
           </div>
         </div>
         <div className="filter-bar">
-          <SearchBox query={query} setQuery={setQuery} />
+          <SearchBox query={query} setQuery={fromFirstPage(setQuery)} />
           <Choice
             label="Lọc theo chi"
             value={branch}
-            onChange={setBranch}
+            onChange={fromFirstPage(setBranch)}
             options={branchOptions}
           />
           <Choice
             label="Lọc theo đời"
             value={generation}
-            onChange={setGeneration}
+            onChange={fromFirstPage(setGeneration)}
             options={generationOptions.filter(
               (o) => o.value === 'all' || Number(o.value) <= generationCount,
             )}
@@ -127,7 +144,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
               aria-label="Dạng thẻ"
               aria-pressed={view === 'grid'}
               title="Dạng thẻ"
-              onClick={() => setView('grid')}
+              onClick={() => fromFirstPage(setView)('grid')}
             >
               <HeritageIcon name="grid" size={18} />
             </Button>
@@ -138,7 +155,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
               aria-label="Danh sách"
               aria-pressed={view === 'list'}
               title="Danh sách"
-              onClick={() => setView('list')}
+              onClick={() => fromFirstPage(setView)('list')}
             >
               <HeritageIcon name="list" size={18} />
             </Button>
@@ -150,6 +167,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
               setQuery('');
               setBranch('all');
               setGeneration('all');
+              setPage(1);
             }}
           />
         ) : (
@@ -224,12 +242,12 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
           total={total}
           onPageChange={setPage}
           pageSize={pageSize}
-          onPageSizeChange={setPageSize}
+          onPageSizeChange={fromFirstPage(setPageSize)}
           showPageSize={view === 'list'}
           variant={view === 'list' ? 'standard' : 'cards'}
         />
       </div>
-      {!embedded && <Footer />}
+      <Footer />
     </PageFrame>
   );
 }
@@ -355,11 +373,21 @@ function Facts({ person, members }: { person: Member; members: Member[] }) {
   );
 }
 export function MemberDetail({ id }: { id: string }) {
-  const { members } = useFamily();
+  const { members, connection } = useFamily();
   const p = members.find((p) => p.id === id);
+  // The record may be one that has not arrived from Firestore yet.
+  if (!p && connection.mode === 'loading')
+    return (
+      <main id="main">
+        <p className="container page-space muted" role="status">
+          Đang tải hồ sơ...
+        </p>
+      </main>
+    );
   if (!p)
     return (
-      <main id="main" className="container page-space">
+      <main id="main">
+       <div className="container page-space profile-missing">
         <EmptyState
           title="Không tìm thấy hồ sơ"
           description="Hồ sơ có thể không tồn tại trong bản gia phả hiện tại."
@@ -367,6 +395,7 @@ export function MemberDetail({ id }: { id: string }) {
         <Link className="text-link" href="/family-tree?tab=members">
           <HeritageIcon name="previous" size={16} /> Về danh sách thành viên
         </Link>
+       </div>
       </main>
     );
   return (
@@ -420,7 +449,12 @@ export function MemberDetail({ id }: { id: string }) {
           <aside className="profile-info-panel">
             <h3>Thông tin gia phả</h3>
             <Facts person={p} members={members} />
-            <div className="sample-note">Hồ sơ minh họa · Dữ liệu mẫu</div>
+            {connection.mode === 'demo' && (
+              <div className="sample-note">Hồ sơ minh họa · Dữ liệu mẫu</div>
+            )}
+            {p.needsVerification && (
+              <div className="sample-note">Thông tin cần xác minh thêm</div>
+            )}
             {p.anniversary && (
               <Link
                 className="memorial-link"

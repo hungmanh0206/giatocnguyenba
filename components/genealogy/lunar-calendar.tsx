@@ -78,9 +78,9 @@ const astrologyEnabled = process.env.NEXT_PUBLIC_ASTROLOGY_ENABLED !== 'false';
 const activityToolStorageKey = 'nguyen-ba-activity-tool-session-v1';
 const fortuneToolStorageKey = 'nguyen-ba-fortune-tool-session-v1';
 const aiModelOptions = [
-  { value: 'auto', label: 'Tự động (Gemini → OpenAI)' },
+  { value: 'auto', label: 'Tự động (Gemini → Groq)' },
   { value: 'gemini', label: 'Gemini' },
-  { value: 'openai', label: 'OpenAI GPT-5 mini' },
+  { value: 'groq', label: 'Groq GPT-OSS 120B' },
 ];
 
 const birthHourOptions = Array.from({ length: 24 }, (_, hour) => {
@@ -292,7 +292,7 @@ function isKnownFocus(value: unknown): value is AstrologyFocus {
 }
 
 function isKnownModel(value: unknown): value is AIModelPreference {
-  return value === 'auto' || value === 'gemini' || value === 'openai';
+  return value === 'auto' || value === 'gemini' || value === 'groq';
 }
 
 function restoreActivityAnalysis(value: ActivityAnalysis | null | undefined) {
@@ -420,6 +420,10 @@ function LunarCalendarView() {
             <Calendar
               mode="single"
               locale={vi}
+              labels={{
+                labelPrevious: () => 'Tháng trước',
+                labelNext: () => 'Tháng sau',
+              }}
               weekStartsOn={1}
               month={month}
               onMonthChange={setMonth}
@@ -750,7 +754,9 @@ function LunarCalendarView() {
               <h2>Ngày giỗ sắp tới</h2>
             </div>
             <span className="muted">
-              {monthEvents.length} ngày giỗ sắp tới trong tháng đang xem
+              {monthEvents.length
+                ? `${monthEvents.length} ngày giỗ sắp tới trong tháng đang xem`
+                : 'Tháng đang xem không còn ngày giỗ'}
             </span>
           </div>
           <div className="upcoming-grid">

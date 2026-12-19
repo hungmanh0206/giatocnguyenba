@@ -4,8 +4,8 @@ import { AIProviderError, type AIModelPreference } from '../types';
 import type { AIProvider } from './ai-provider';
 import { FallbackProvider } from './fallback-provider';
 import { GeminiProvider } from './gemini-provider';
+import { GroqProvider } from './groq-provider';
 import { MockProvider } from './mock-provider';
-import { OpenAIProvider } from './openai-provider';
 
 function createGeminiProvider() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -24,15 +24,15 @@ export function hasGeminiProvider() {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
-function createOpenAIProvider() {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+export function hasGroqProvider() {
+  return Boolean(process.env.GROQ_API_KEY?.trim());
+}
+
+function createGroqProvider() {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model =
-    process.env.OPENAI_MODEL?.trim() ||
-    process.env.OPENAI_FORTUNE_MODEL?.trim() ||
-    'gpt-5-mini';
-  return new OpenAIProvider(apiKey, model);
+  return new GroqProvider(apiKey, process.env.GROQ_MODEL?.trim() || undefined);
 }
 
 export function getAIProvider(
@@ -42,31 +42,31 @@ export function getAIProvider(
     process.env.AI_PROVIDER?.trim().toLocaleLowerCase() ||
     (process.env.GEMINI_API_KEY
       ? 'gemini'
-      : process.env.OPENAI_API_KEY
-        ? 'openai'
+      : process.env.GROQ_API_KEY
+        ? 'groq'
         : 'mock');
   if (provider === 'mock') return new MockProvider();
-  if (provider !== 'gemini' && provider !== 'openai')
+  if (provider !== 'gemini' && provider !== 'groq')
     throw new AIProviderError('configuration');
 
   const gemini = createGeminiProvider();
-  const openai = createOpenAIProvider();
+  const groq = createGroqProvider();
 
   if (preference === 'gemini') {
     if (!gemini) throw new AIProviderError('configuration');
     return gemini;
   }
-  if (preference === 'openai') {
-    if (!openai) throw new AIProviderError('configuration');
-    return openai;
+  if (preference === 'groq') {
+    if (!groq) throw new AIProviderError('configuration');
+    return groq;
   }
 
-  const primary = provider === 'openai' ? openai : gemini;
-  const fallback = provider === 'openai' ? gemini : openai;
+  const primary = provider === 'groq' ? groq : gemini;
+  const fallback = provider === 'groq' ? gemini : groq;
   const localFallback = new MockProvider();
   if (primary && fallback)
     return new FallbackProvider(
-      new FallbackProvider(primary, fallback),
+      new FallbackProvider(primary, fallback, 0.6),
       localFallback,
     );
   if (primary) return new FallbackProvider(primary, localFallback);

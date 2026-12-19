@@ -107,12 +107,52 @@
 .tree-connection { max-width: min(460px, calc(100% - 40px)); line-height: 1.5; }
 .quick-actions { display: grid; gap: 8px; }
 
+.tree-view-switch { display: flex; flex: 0 0 auto; margin-left: 12px; padding: 3px; gap: 2px; border: 1px solid #ddd1be; border-radius: var(--radius-md); background: #f6efe2; }
+.tree-view-switch button { min-height: 32px; padding: 0 12px; border-radius: 8px; color: #655848; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.tree-view-switch button[aria-pressed='true'] { background: #fff; box-shadow: 0 1px 4px #49331a24; color: var(--primary); }
+.tree-view-switch button:focus-visible, .mindmap-toggle:focus-visible, .mindmap-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Mindmap: each generation is one step further right, lines run down the left. */
+.mindmap { --step: 38px; --line: #b59a76; --mid: 30px; position: absolute; inset: 0; z-index: 0; overflow: auto; overscroll-behavior: contain; }
+.mindmap + .tree-controls { left: 50%; transform: translateX(-50%); }
+.mindmap-tree { width: fit-content; min-width: min(100%, 720px); margin: 0 auto; padding: 24px 24px 96px; }
+.mindmap li { position: relative; }
+.mindmap ul ul { padding-left: var(--step); }
+.mindmap ul ul > li::before { position: absolute; top: 0; bottom: 0; left: calc(15px - var(--step)); border-left: 1.5px solid var(--line); content: ''; }
+.mindmap ul ul > li:last-child::before { bottom: auto; height: calc(var(--mid) + 2px); }
+.mindmap ul ul > li::after { position: absolute; top: var(--mid); left: calc(15px - var(--step)); width: calc(var(--step) - 15px + 34px); height: 10px; border-bottom: 1.5px solid var(--line); border-left: 1.5px solid var(--line); border-bottom-left-radius: 10px; content: ''; }
+.mindmap-row { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 10px; padding: 5px 0 5px 36px; }
+/* Joins the button to the line of the children below. */
+.mindmap-row:has(> .mindmap-toggle[aria-expanded='true'])::before { position: absolute; top: calc(var(--mid) + 22px); bottom: 0; left: 15px; border-left: 1.5px solid var(--line); content: ''; }
+.mindmap-toggle { position: absolute; top: calc(var(--mid) - 5px); left: 0; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; cursor: pointer; }
+.mindmap-toggle::after { position: absolute; inset: -5px; content: ''; }
+.mindmap-toggle img { width: 28px; height: 28px; object-fit: contain; }
+.mindmap-card { min-width: 0; padding: 7px 10px 8px; border: 1px solid #dcd1c0; border-radius: 8px; background: #fffdf8; box-shadow: 0 2px 7px #3d2e170d; }
+.mindmap-card.is-root { border-color: #c89448; background: #fff5e4; }
+.mindmap-card-heading { display: flex; flex-wrap: wrap; gap: 0 12px; padding-inline: 4px; color: #80664a; font-size: 12px; font-weight: 600; }
+.mindmap-people { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.mindmap-people .family-member-area { width: auto; min-width: 190px; }
+.mindmap-people .family-member-role { font-size: 12px; }
+.mindmap-more { align-self: center; flex: 0 0 auto; min-height: 32px; padding: 0 12px; border: 1px solid #ddd1be; border-radius: 16px; background: #fff7e8; color: #7f552a; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.mindmap-more:hover { border-color: #bda477; }
+
 @media (max-width: 900px) {
   .family-tree-page .tree-toolbar-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .stats-tiles { grid-template-columns: repeat(2, 1fr); }
   .stats-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
+  .tree-view-switch { margin-left: auto; }
+  .tree-view-switch button { min-height: 36px; padding-inline: 10px; }
+  .mindmap { --step: 18px; }
+  .mindmap-tree { width: auto; min-width: 0; padding: 16px 12px 110px; }
+  .mindmap + .tree-controls { left: 14px; transform: none; }
+  .mindmap-row { flex-wrap: wrap; }
+  .mindmap-card { flex: 1 1 100%; }
+  .mindmap-people { flex-direction: column; }
+  .mindmap-people .family-member-area { width: 100%; min-width: 0; }
+  .mindmap-people .family-member-copy { min-width: 0; }
+  .mindmap-people strong { overflow: visible; white-space: normal; }
   .genealogy-tabs > a { padding-inline: 4px; font-size: 13px; white-space: nowrap; }
   .genealogy-tabs > a .heritage-icon { display: none; }
   .kinship-pickers { grid-template-columns: minmax(0, 1fr); }
@@ -121,13 +161,14 @@
   .kinship-term + .kinship-term { padding: 16px 0 0; border-top: 1px solid var(--border); border-left: 0; }
   .stats-tile { padding: 12px 14px; }
   .stats-columns { gap: 3px; }
-  .stats-column-label { height: 25px; overflow: visible; font-size: 11px; white-space: nowrap; }
+  .stats-column-label { height: 25px; overflow: visible; font-size: 10px; white-space: nowrap; }
   .stats-columns.is-dense li:nth-child(even) .stats-column-label { color: transparent; }
   .tree-options-trigger { width: 40px; padding: 0; }
   .tree-options-trigger > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stats-card { padding: 16px 12px; }
-  .stats-bars a { grid-template-columns: 48px minmax(0, 1fr) 96px; gap: 8px; padding-inline: 4px; }
+  .stats-bars a { grid-template-columns: 44px minmax(0, 1fr) 116px; gap: 8px; padding-inline: 4px; }
   :is(.stats-missing summary, .stats-missing-done) { grid-template-columns: 1fr auto; gap: 6px 12px; padding-block: 10px; }
   .stats-missing .stats-bar-track { grid-row: 2; grid-column: 1 / -1; }
+  .stats-bar-value { white-space: nowrap; }
   .stats-bar-value small { margin-left: 4px; font-size: 12px; }
 }

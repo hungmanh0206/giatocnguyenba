@@ -10,7 +10,7 @@ export const aiModes = [
 ] as const;
 
 export type AIMode = (typeof aiModes)[number];
-export const aiModelPreferences = ['auto', 'gemini', 'openai'] as const;
+export const aiModelPreferences = ['auto', 'gemini', 'groq'] as const;
 export type AIModelPreference = (typeof aiModelPreferences)[number];
 
 export type AISource =
@@ -65,6 +65,7 @@ export type AIPersonFact = {
 
 export type AIGenealogyPerson = {
   person: AIPersonFact;
+  biography?: string;
   parents: AIPersonFact[];
   spouses: AIPersonFact[];
   children: AIPersonFact[];
@@ -83,12 +84,37 @@ export type AIGenealogyPerson = {
   }>;
 };
 
+export type AIFamilyStatistics = {
+  total: number;
+  male: number;
+  female: number;
+  living: number;
+  deceased: number;
+  unknownLife: number;
+  peoplePerGeneration: Record<string, number>;
+  peoplePerBranch: Record<string, number>;
+  averageLifespan: number | null;
+  longestLived?: { name: string; age: number };
+  oldestLiving?: { name: string; age: number };
+  mostChildren: Array<{ name: string; children: number }>;
+};
+
 export type AIGenealogyContext = {
+  /** Present when the question is not about one known person. */
+  statistics?: AIFamilyStatistics;
   people: AIGenealogyPerson[];
   referencePeople?: AIGenealogyPerson[];
   founder?: AIGenealogyPerson;
   matches?: AIPersonFact[];
   relationship?: GenealogyRelationshipResult;
+  /** How the two people address each other, from the same table as Danh xưng. */
+  addressing?: {
+    from: string;
+    to: string;
+    fromCallsTo: string;
+    toCallsFrom: string | null;
+    notes: string[];
+  };
   ambiguities?: Array<{
     query: string;
     candidates: AIPersonFact[];
@@ -168,6 +194,8 @@ export type AIProviderRequest = {
   history: AIHistoryMessage[];
   context: AIResolvedContext;
   systemInstruction: string;
+  /** Same facts without the tool rules, for providers with few tokens. */
+  compactInstruction?: string;
   // A server-side deadline shared across nested provider fallbacks.
   deadlineAt?: number;
   agentTools?: AIAgentToolSet;
@@ -200,12 +228,12 @@ export type AIAgentToolSet = {
 
 export type AIProviderResponse = {
   answer: string;
-  provider: 'gemini' | 'openai' | 'mock';
+  provider: 'gemini' | 'groq' | 'mock';
 };
 
 export type AIChatResponse = {
   answer: string;
-  provider: 'gemini' | 'openai' | 'mock';
+  provider: 'gemini' | 'groq' | 'mock';
   contextUsed: {
     personId?: string;
     resolvedPersonIds?: string[];

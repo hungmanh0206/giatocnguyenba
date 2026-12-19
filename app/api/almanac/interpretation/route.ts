@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAIProvider } from '@/lib/ai/providers';
 import { AIProviderError, type AIResolvedContext } from '@/lib/ai/types';
+import { withinAIRateLimit } from '@/lib/ai/rate-limit';
 import { parseAIModelPreference } from '@/lib/ai/validation';
 import {
   calendarActivities,
@@ -118,6 +119,12 @@ async function generateInterpretation(evaluation: ActivityDayEvaluation, modelPr
 }
 
 export async function POST(request: Request) {
+  if (!withinAIRateLimit(request)) {
+    return NextResponse.json(
+      { message: 'Bạn đã gửi nhiều yêu cầu liên tiếp. Vui lòng thử lại sau ít phút.' },
+      { status: 429 },
+    );
+  }
   try {
     const payload = await request.json() as Record<string, unknown>;
     const date = parseDate(payload.selectedDate);

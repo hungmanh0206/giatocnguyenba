@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   deleteGalleryPhoto,
+  galleryErrorStatus,
   isExpectedGalleryError,
   requireSuperAdmin,
   updateGalleryPhoto,
@@ -22,7 +23,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     const message = isExpectedGalleryError(error)
       ? error.message
       : 'Không thể cập nhật ảnh.';
-    return NextResponse.json({ message }, { status: 400 });
+    return NextResponse.json({ message }, { status: galleryErrorStatus(error) });
   }
 }
 
@@ -36,6 +37,6 @@ export async function DELETE(request: Request, { params }: RouteContext) {
     const message = isExpectedGalleryError(error)
       ? error.message
       : 'Không thể xóa ảnh.';
-    return NextResponse.json({ message }, { status: 400 });
+    return NextResponse.json({ message }, { status: galleryErrorStatus(error) });
   }
 }

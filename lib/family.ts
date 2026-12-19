@@ -135,6 +135,10 @@ export function memberDeathLabel(person: Member) {
 export function memberYearRange(person: Member) {
   const birth = person.born === undefined ? 'Chưa rõ' : String(person.born);
   const death = memberDeathLabel(person);
+  // "Nay" would claim that the person is alive.
+  if (death === 'Nay' && memberLifeStatus(person) === 'unknown') {
+    return person.born === undefined ? 'Chưa rõ năm sinh, năm mất' : `Sinh năm ${person.born}`;
+  }
   return birth === 'Chưa rõ' && death === 'Chưa rõ năm mất'
     ? 'Chưa rõ năm sinh, năm mất'
     : `${birth} – ${death}`;
@@ -572,11 +576,17 @@ export const normalize = (text: string) =>
     .toLowerCase();
 export function searchMembers(members: Member[], query: string) {
   const tokens = normalize(query).trim().split(/\s+/).filter(Boolean);
-  return members.filter((p) =>
-    tokens.every((t) =>
-      normalize([memberName(p), p.tabooName, p.styleName].filter(Boolean).join(' ')).includes(t),
-    ),
-  );
+  const textOf = (p: Member) =>
+    [memberName(p), p.tabooName, p.styleName].filter(Boolean).join(' ');
+  const found = members.filter((p) => {
+    const text = normalize(textOf(p));
+    return tokens.every((t) => text.includes(t));
+  });
+  // Typed with accents, "Tưởng" lists Tưởng before Tương and Tường.
+  const typed = query.normalize('NFC').toLocaleLowerCase('vi').trim();
+  const exact = (p: Member) =>
+    textOf(p).normalize('NFC').toLocaleLowerCase('vi').includes(typed) ? 0 : 1;
+  return typed ? found.sort((a, b) => exact(a) - exact(b)) : found;
 }
 export function relatives(members: Member[], person: Member) {
   return {

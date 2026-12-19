@@ -14,7 +14,10 @@ export function requiresGenealogy(request: AIChatRequest) {
     request.mode === 'genealogy'
   )
     return true;
-  return /gia phả|con ai|cha mẹ|cha\b|mẹ|vợ|chồng|phối ngẫu|anh chị em|anh em|bác|chú|cô\b|cậu|dì|thím|mợ|dượng|con nuôi|cha dượng|mẹ kế|cùng cha|cùng mẹ|ngày giỗ|húy kỵ|tổ tiên|tổ tiên chung|hậu duệ|thủy tổ|thuy to|khai tổ|ông tổ|bà tổ|chi họ|nhánh nội|nhánh ngoại|đời thứ|thành viên|mối quan hệ|quan hệ|là ai|la ai|thông tin|thống kê|bao nhiêu người|đông nhất|nhiều người nhất|lịch sử gia đình|tiểu sử|sự kiện gia đình/i.test(
+  // Naming someone of the clan, or asking how two people address each other.
+  if (/nguyễn\s+(?:bá|thị|văn)\s|xưng hô|danh xưng|gọi\s.+(?:là|bằng)\s|con của|con cháu|con trai|con gái|cháu\b/iu.test(request.message))
+    return true;
+  return /gia phả|con ai|cha mẹ|cha\b|mẹ|vợ|chồng|phối ngẫu|anh chị em|anh em|bác|chú|cô\b|cậu|dì|thím|mợ|dượng|con nuôi|cha dượng|mẹ kế|cùng cha|cùng mẹ|ngày giỗ|húy kỵ|tổ tiên|tổ tiên chung|hậu duệ|thủy tổ|thuy to|khai tổ|ông tổ|bà tổ|chi họ|nhánh nội|nhánh ngoại|đời thứ|thành viên|mối quan hệ|quan hệ|là ai|la ai|thông tin|thống kê|trong họ|dòng họ|sống thọ|thọ nhất|lớn tuổi nhất|đông con|bao nhiêu người|đông nhất|nhiều người nhất|lịch sử gia đình|tiểu sử|sự kiện gia đình/i.test(
     request.message,
   );
 }

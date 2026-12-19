@@ -1,0 +1,156 @@
+/*
+ * Shared sizes, loaded after globals.css so that every page follows them.
+ * Spacing steps: 4, 8, 12, 16, 24, 32, 48. The zoomable tree keeps its own
+ * sizes, because its text is scaled with the drawing.
+ */
+:root {
+  --control-height: 44px;
+  --control-radius: 12px;
+  --card-radius: 16px;
+  --text-min: 12px;
+}
+
+html { background: #f4f1e9; }
+body { min-height: 100dvh; }
+
+/* Controls: one height, one corner. */
+main :is(
+  .search-box,
+  .choice,
+  .kinship-swap,
+  .person-picker-input,
+  .profile-hero a[data-slot='button'],
+  .profile-hero button,
+  .gallery-page-size,
+  .gallery-toolbar [data-slot='select-trigger'],
+  .gallery-search,
+  .calendar-filter-controls [data-slot='select-trigger']
+) {
+  height: var(--control-height) !important;
+  min-height: var(--control-height) !important;
+  border-radius: var(--control-radius) !important;
+}
+main :is(.gallery-toolbar, .gallery-pagination, .gallery-page-size) :is(input, [data-slot='select-trigger'], [data-slot='select-value']),
+main .gallery-page-size { font-size: 14px !important; }
+main :is(.pagination, .gallery-pagination, .member-pagination) button:not([role='combobox']) {
+  width: var(--control-height) !important;
+  height: var(--control-height) !important;
+  border-radius: var(--control-radius) !important;
+}
+main .profile-hero :is(a[data-slot='button'], button) { padding-inline: 16px !important; font-size: 14px !important; }
+main .view-toggle { min-height: var(--control-height); border-radius: var(--control-radius); }
+main .view-toggle .view-toggle-button { width: 36px; height: 36px; border-radius: 8px !important; }
+main .tree-view-switch { height: var(--control-height); }
+main .tree-view-switch button { min-height: 36px; }
+
+/* Cards: one corner. */
+main :is(.person-card, .kinship-message, .kinship-result, .kinship-guide, .stats-tiles, .stats-card, .heritage-seal) {
+  border-radius: var(--card-radius) !important;
+}
+main .kinship-path li > a { border-radius: var(--control-radius); }
+main .heritage-seal { border: 1px solid #ddcdb2; padding: 24px; }
+
+/* Nothing to read below 12px. */
+:is(
+  .brand small,
+  .eyebrow,
+  .hero-utility small,
+  .home-family-heading span,
+  .home-family-heading em,
+  .home-family-person small,
+  .home-family-person em,
+  .history-number span,
+  .heritage-seal > span,
+  .branch-badge,
+  .memorial-link small,
+  .family-relations h3 small,
+  .gallery-photo-overlay small,
+  .calendar-footnote small,
+  .calendar-footnote-key,
+  .lunar-date-summary > *:not(strong),
+  .selected-date [role='tab'],
+  .calendar-detail [role='tab'],
+  .trad-facts span,
+  .truc-note,
+  .chip-row span,
+  .direction-row span,
+  .direction-row b,
+  .date-block small,
+  .upcoming-event small,
+  .upcoming-event em,
+  .clan-memorial-feature small,
+  .memorial-event-card small,
+  .memorial-event-card em,
+  .activity-date-field > span,
+  .tool-date-description,
+  .activity-option small,
+  .fortune-focus-option small,
+  .fortune-disclaimer,
+  .rdp-weekday,
+  .history-index-title,
+  .history-index a
+) { font-size: var(--text-min) !important; }
+main .lunar-calendar .rdp-weekday { font-size: var(--text-min) !important; }
+main .calendar-detail [role='tab'], main [data-slot='tabs-list'] > [role='tab'] { min-height: 32px; }
+
+/* Cards in a row end at the same line. */
+.member-results:not(.list) .person-card { display: flex; flex-direction: column; }
+.member-results:not(.list) .person-card-bottom { margin-top: auto; }
+.member-results:not(.list) .person-card > p { margin-bottom: 16px; }
+
+/* Home */
+main .hero-utility { width: 100%; align-items: center; flex-flow: row wrap; gap: 8px 12px; }
+main .hero-utility-time { font-size: 14px; }
+
+/* Lunar calendar */
+main .upcoming-event { display: flex; align-items: center; gap: 12px; }
+main .upcoming-event > span:nth-child(2) { flex: 1; min-width: 0; }
+main .upcoming-event > .heritage-icon { margin-left: auto; }
+main .upcoming-event .date-block { width: 84px; min-width: 84px; padding: 8px 4px; white-space: nowrap; }
+main .lunar-calendar .rdp-month_caption { height: 44px; align-items: center; }
+main .lunar-calendar .rdp-nav { top: 0; height: 44px; align-items: center; }
+
+/* Stays clear of the page column on wide screens. */
+@media (min-width: 1360px) {
+  .ai-assistant-fab { right: 12px !important; }
+}
+
+.profile-missing { display: grid; justify-items: start; gap: 24px; }
+.profile-missing > .empty-state { width: 100%; }
+
+@media (max-width: 767px) {
+  /* Smaller text in a field makes iPhones zoom the page in. */
+  main input:not([type='checkbox'], [type='radio']) { font-size: 16px !important; }
+  :is(
+    .hero-utility span,
+    .home-quick-stat span,
+    .family-moment-caption span,
+    .person-card p,
+    .person-card-bottom span,
+    .solar-date > :is(span, p),
+    .calendar-policy *,
+    .family-tree-tabs > a,
+    .calendar-filter-controls [data-slot='select-trigger'] span
+  ) { font-size: var(--text-min) !important; }
+  main .calendar-filter-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  main .calendar-filter-controls > [data-slot='select-trigger'] { width: 100%; }
+  main .calendar-filter-controls > [data-slot='select-trigger']:last-of-type { grid-column: 1 / -1; }
+  main .profile-tabs { margin-top: 8px; }
+  main .home-family-branches { grid-template-columns: 1fr 1fr !important; gap: 12px !important; }
+  main .home-family-branches::before, main .home-family-branch::before { display: none !important; }
+  main .home-family-branch .home-family-person strong { font-size: 13px !important; }
+  main .stats-legend { font-size: 12px; }
+}
+
+main [role='tab'].relative { font-size: var(--text-min) !important; }
+main .profile-tabs [role='tab'].relative { font-size: 14px !important; }
+.profile-missing { min-height: 0 !important; align-content: start; }
+main .stats-tiles { margin-bottom: 0; }
+
+@media (max-width: 767px) {
+  main .home-quick-stat span { overflow: visible; white-space: normal; line-height: 1.3; }
+  main .tree-legend { font-size: 10px; }
+}
+main#main { min-height: calc(100dvh - var(--site-header-height)); }
+/* The search results reach below the hero, over the band of figures. */
+main .home-hero:has(.search-results) { z-index: 5; }

@@ -211,7 +211,11 @@ export function Header() {
                 onClick={() => {
                   setNavigationOpen(false);
                 }}
-                className={path === url ? 'active' : ''}
+                className={
+                  path === url || (url === '/family-tree' && path.startsWith('/members/'))
+                    ? 'active'
+                    : ''
+                }
                 aria-current={path === url ? 'page' : undefined}
               >
                 {label}

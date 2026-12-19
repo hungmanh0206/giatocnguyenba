@@ -29,7 +29,7 @@ import { getMemorialEvents } from '@/lib/lunar-calendar/service';
 import type { UpcomingFamilyEvent } from '@/lib/lunar-calendar/types';
 
 type QuickStat =
-  | { icon: HeritageIconName; image?: never; label: string; value: number }
+  | { icon: HeritageIconName; image?: never; label: string; value: number | string }
   | { icon?: never; image: string; label: string; value: number };
 
 export { Avatar } from './member-avatar';
@@ -198,7 +198,7 @@ export function HomePage() {
   const stats = useMemo(() => {
     const generations = members.length
       ? Math.max(...members.map((person) => person.generation))
-      : 5;
+      : 0;
     const branches = new Set(
       members
         .filter((person) => person.branch > 0)
@@ -207,7 +207,7 @@ export function HomePage() {
     const founderYears = members
       .map((person) => person.born)
       .filter((born): born is number => Number.isInteger(born));
-    const founderYear = founderYears.length ? Math.min(...founderYears) : 1872;
+    const earliestYear = founderYears.length ? Math.min(...founderYears) : 'Chưa rõ';
 
     return [
       { icon: 'members', value: members.length, label: 'Thành viên' },
@@ -218,10 +218,10 @@ export function HomePage() {
       },
       {
         image: '/app-icons/home-branches.png',
-        value: branches || 4,
+        value: branches,
         label: 'Chi họ',
       },
-      { icon: 'history', value: founderYear, label: 'Khởi nguồn' },
+      { icon: 'history', value: earliestYear, label: 'Năm sinh đầu tiên' },
     ] satisfies QuickStat[];
   }, [members]);
   return (
@@ -260,9 +260,10 @@ export function HomePage() {
             <HeritageIcon name="search" size={21} />
               <Input
                 aria-label="Tìm người thân"
+                placeholder="Tìm người thân"
                 value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+                onChange={(e) => setQuery(e.target.value)}
+              />
             <span className="search-hint">Họ và tên</span>
             {query.trim() && (
               <div className="search-results">

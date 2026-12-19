@@ -10,6 +10,7 @@ import {
   type AstrologyInterpretation,
 } from '@/lib/astrology';
 import type { AIHistoryMessage } from '@/lib/ai/types';
+import { withinAIRateLimit } from '@/lib/ai/rate-limit';
 import { parseAIModelPreference } from '@/lib/ai/validation';
 
 export const runtime = 'nodejs';
@@ -33,8 +34,15 @@ function readInterpretation(value: unknown): AstrologyInterpretation | null {
 }
 
 export async function POST(request: Request) {
+  if (!withinAIRateLimit(request)) {
+    return NextResponse.json(
+      { message: 'Bạn đã gửi nhiều yêu cầu liên tiếp. Vui lòng thử lại sau ít phút.' },
+      { status: 429 },
+    );
+  }
   try {
-    const payload = await request.json() as Record<string, unknown>;
+    const payload = await request.json().catch(() => null) as Record<string, unknown> | null;
+    if (!payload) return NextResponse.json({ message: 'Yêu cầu không hợp lệ.' }, { status: 400 });
     const modelPreference = parseAIModelPreference(payload.modelPreference);
     const input = parseAstrologyInput(payload.input);
     if (!input) return NextResponse.json({ message: 'Thông tin tử vi chưa hợp lệ.' }, { status: 400 });

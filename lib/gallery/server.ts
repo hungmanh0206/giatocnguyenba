@@ -62,6 +62,15 @@ function configError(message: string) {
   return error;
 }
 
+export class GalleryAccessError extends Error {
+  readonly status: number;
+  constructor(message: string, status: 401 | 403) {
+    super(message);
+    this.name = 'RequestError';
+    this.status = status;
+  }
+}
+
 function requestError(message: string) {
   const error = new Error(message);
   error.name = 'RequestError';
@@ -70,7 +79,7 @@ function requestError(message: string) {
 
 export function galleryConfigurationError() {
   if (!cloudName || !cloudApiKey || !cloudApiSecret) {
-    return 'Cloudinary chua duoc cau hinh cho Kho anh.';
+    return 'Cloudinary chưa được cấu hình cho Kho ảnh.';
   }
   return null;
 }
@@ -139,13 +148,23 @@ function contextValue(asset: CloudinaryAsset, key: string) {
   return nullableString(asset.context?.custom?.[key]);
 }
 
+/** Names such as "photo 436368ae 307d…" or "1 fhhjvf" come from the upload, not a person. */
+function readableTitle(title: string) {
+  return /^photo [0-9a-f]{8}( [0-9a-f]{4}){3} [0-9a-f]{12}$/i.test(title) ||
+    /^\d+ [a-z0-9]{6}$/.test(title)
+    ? 'Ảnh gia đình'
+    : title;
+}
+
 function titleFromAsset(asset: CloudinaryAsset) {
   const contextTitle = contextValue(asset, 'gallery_title');
   if (contextTitle) return contextTitle;
   const filename = nullableString(asset.original_filename);
-  if (filename) return filename.replace(/[-_]+/g, ' ');
-  const publicId = nullableString(asset.public_id) || 'Khoanh khac dong ho';
-  return publicId.split('/').pop()?.replace(/[-_]+/g, ' ') || 'Khoanh khac dong ho';
+  if (filename) return readableTitle(filename.replace(/[-_]+/g, ' '));
+  const publicId = nullableString(asset.public_id) || '';
+  return readableTitle(
+    publicId.split('/').pop()?.replace(/[-_]+/g, ' ') || 'Khoảnh khắc dòng họ',
+  );
 }
 
 function opaquePhotoId(publicId: string) {
@@ -237,7 +256,7 @@ function applyGalleryMetadata(photo: GalleryPhoto, metadata: GalleryMetadata | u
   if (!metadata) return photo;
   return {
     ...photo,
-    title: metadata.title,
+    title: readableTitle(metadata.title),
     caption: metadata.caption,
     year: metadata.year,
     takenAt: metadata.takenAt,
@@ -258,7 +277,10 @@ async function galleryMetadataByPhotoId() {
         return metadata ? [[document.id, metadata] as const] : [];
       }),
     );
-  } catch {
+  } catch (error) {
+    console.warn('[gallery] Photo details could not be read', {
+      reason: (error as { code?: unknown }).code ?? 'unknown',
+    });
     // Existing Cloudinary context remains a read fallback while server metadata is unavailable.
     return new Map<string, GalleryMetadata>();
   }
@@ -392,14 +414,14 @@ function bearerToken(request: Request) {
 
 export async function requireSuperAdmin(request: Request): Promise<AuthenticatedAdmin> {
   const token = bearerToken(request);
-  if (!token) throw requestError('Hãy đăng nhập tài khoản super admin.');
+  if (!token) throw new GalleryAccessError('Hãy đăng nhập tài khoản super admin.', 401);
 
   const { auth, db } = getFirebaseAdminServices();
   let decoded: Awaited<ReturnType<typeof auth.verifyIdToken>>;
   try {
     decoded = await auth.verifyIdToken(token);
   } catch {
-    throw requestError('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
+    throw new GalleryAccessError('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.', 401);
   }
 
   const family = await db.collection('families').doc(familyId).get();
@@ -410,7 +432,7 @@ export async function requireSuperAdmin(request: Request): Promise<Authenticated
     family.data()?.superAdminUid !== decoded.uid ||
     membership.data()?.role !== 'super_admin'
   ) {
-    throw requestError('Tài khoản này không có quyền quản lý kho ảnh.');
+    throw new GalleryAccessError('Tài khoản này không có quyền quản lý kho ảnh.', 403);
   }
 
   return { uid: decoded.uid, email: decoded.email || null, name: decoded.name || null };
@@ -432,10 +454,11 @@ export async function listGalleryPhotos({
     galleryMetadataByPhotoId(),
   ]);
   const normalizedSearch = normalizedText(search || '');
-  const allPhotos = assets
+  const gallery = assets
     .map(photoFromAsset)
     .filter((photo): photo is GalleryPhoto => photo !== null)
-    .map((photo) => applyGalleryMetadata(photo, metadataByPhotoId.get(photo.id)))
+    .map((photo) => applyGalleryMetadata(photo, metadataByPhotoId.get(photo.id)));
+  const allPhotos = gallery
     .filter((photo) => !year || photo.year === year)
     .filter((photo) =>
       !normalizedSearch ||
@@ -445,6 +468,10 @@ export async function listGalleryPhotos({
   return {
     photos: allPhotos.slice(start, start + limit),
     total: allPhotos.length,
+    // Of the whole gallery, so the filter offers every year on every page.
+    years: [...new Set(gallery.flatMap((photo) => (photo.year ? [photo.year] : [])))].sort(
+      (left, right) => right - left,
+    ),
   };
 }
 
@@ -505,8 +532,9 @@ export async function updateGalleryPhoto(photoId: string, input: Record<string, 
   const details = photoInput({
     title: input.title ?? current.title,
     caption: input.caption ?? current.caption,
-    year: input.year ?? current.year,
-    takenAt: input.takenAt ?? current.takenAt,
+    // null or '' clears the value; only a missing field keeps it.
+    year: input.year === undefined ? current.year : input.year,
+    takenAt: input.takenAt === undefined ? current.takenAt : input.takenAt,
   });
   const context = contextForPhoto(details, current.uploadedByName);
   await updateCloudinaryContext(publicId, context);
@@ -526,6 +554,10 @@ export async function deleteGalleryPhoto(photoId: string) {
   await cloudinaryAsset(publicId);
   await destroyCloudinaryAsset(publicId);
   await galleryMetadataRef(photoId).delete();
+}
+
+export function galleryErrorStatus(error: unknown) {
+  return error instanceof GalleryAccessError ? error.status : 400;
 }
 
 export function isExpectedGalleryError(error: unknown): error is Error {

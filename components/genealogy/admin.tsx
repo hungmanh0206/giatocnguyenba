@@ -409,7 +409,7 @@ export function AdminPage() {
         <HeritageIcon name="info" size={20} />
         <p>
           {connection.mode === 'demo'
-            ? 'Chế độ dùng thử. Thay đổi chỉ có hiệu lực trong phiên này và sẽ mất khi tải lại trang.'
+            ? connection.message || 'Chế độ dùng thử. Thay đổi chỉ có hiệu lực trong phiên này và sẽ mất khi tải lại trang.'
             : connection.mode === 'connected'
               ? 'Bạn đang sử dụng quyền super admin. Mọi thay đổi được đồng bộ với Firestore.'
               : connection.message || 'Firestore đang kết nối.'}

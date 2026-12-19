@@ -57,7 +57,14 @@ export class GeminiProvider implements AIProvider {
   async generate(input: AIProviderRequest): Promise<AIProviderResponse> {
     const deadlineAt = input.deadlineAt ?? Date.now() + 55_000;
     try {
-      return await this.generateWithModel(input, this.model, deadlineAt);
+      // A model that hangs must not use up the time of the fallback model.
+      const hasFallback = this.fallbackModel && this.fallbackModel !== this.model;
+      const now = Date.now();
+      return await this.generateWithModel(
+        input,
+        this.model,
+        hasFallback ? now + (deadlineAt - now) * 0.6 : deadlineAt,
+      );
     } catch (error) {
       if (
         !(error instanceof AIProviderError) ||

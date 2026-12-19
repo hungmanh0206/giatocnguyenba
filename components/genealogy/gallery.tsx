@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Footer } from './header';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -46,6 +47,7 @@ type GalleryResponse = {
   photos: GalleryPhoto[];
   status: 'ready' | 'unavailable';
   total: number;
+  years?: number[];
 };
 
 const galleryPageSizeOptions = [
@@ -176,6 +178,8 @@ export function GalleryPage() {
   const [pageSize, setPageSize] = useState('10');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [years, setYears] = useState<number[]>([]);
+  const latestRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryIndex, setRetryIndex] = useState(0);
@@ -199,15 +203,10 @@ export function GalleryPage() {
   const visiblePageSize = pageSize === 'all' ? Math.max(total, 1) : Number(pageSize);
   const totalPages = Math.max(1, Math.ceil(total / visiblePageSize));
   const currentPage = Math.min(page, totalPages);
-  const years = useMemo(
-    () =>
-      [...new Set(photos.map((photo) => photo.year).filter((value): value is number => value !== null))]
-        .sort((left, right) => right - left),
-    [photos],
-  );
 
   const loadGallery = useCallback(
     async () => {
+      const request = ++latestRequest.current;
       setLoading(true);
       setLoadError(null);
       const limit = pageSize === 'all' ? galleryAllPageSize : Number(pageSize);
@@ -221,14 +220,18 @@ export function GalleryPage() {
         if (!response.ok || data.status !== 'ready') {
           throw new Error(data.message || 'Không thể tải kho ảnh.');
         }
+        // A slower answer to an older search must not replace this one.
+        if (request !== latestRequest.current) return;
         setPhotos(data.photos);
         setTotal(data.total);
+        setYears(data.years || []);
       } catch (error) {
+        if (request !== latestRequest.current) return;
         setPhotos([]);
         setTotal(0);
         setLoadError(error instanceof Error ? error.message : 'Không thể tải kho ảnh.');
       } finally {
-        setLoading(false);
+        if (request === latestRequest.current) setLoading(false);
       }
     },
     [page, pageSize, query, year],
@@ -435,6 +438,7 @@ export function GalleryPage() {
         }),
       }) as { photo: GalleryPhoto };
       setPhotos((current) => [saved.photo, ...current]);
+      setTotal((current) => current + 1);
       setUploadOpen(false);
       resetUpload();
     } catch (error) {
@@ -493,6 +497,7 @@ export function GalleryPage() {
     try {
       await adminFetch(`/api/gallery/photos/${deleteTarget.id}`, { method: 'DELETE' });
       setPhotos((current) => current.filter((photo) => photo.id !== deleteTarget.id));
+      setTotal((current) => Math.max(0, current - 1));
       setViewerId((current) => current === deleteTarget.id ? null : current);
       setDeleteTarget(null);
     } catch (error) {
@@ -522,7 +527,7 @@ export function GalleryPage() {
         <section className="gallery-toolbar" aria-label="Tìm và lọc kho ảnh">
           <label className="gallery-search">
             <GalleryIcon name="search" size={19} />
-            <Input aria-label="Tìm kiếm ảnh" value={query} onChange={(event) => setQuery(event.target.value)} />
+            <Input aria-label="Tìm kiếm ảnh" placeholder="Tìm kiếm ảnh" value={query} onChange={(event) => setQuery(event.target.value)} />
             {query && <Button aria-label="Xóa tìm kiếm" className="gallery-search-clear" size="icon-xs" variant="ghost" onClick={() => setQuery('')}><GalleryIcon name="close" size={17} /></Button>}
           </label>
           <div className="gallery-filter-group">
@@ -630,6 +635,7 @@ export function GalleryPage() {
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && !deleting && setDeleteTarget(null)}>
         <AlertDialogContent className="gallery-delete-dialog"><AlertDialogHeader><AlertDialogTitle>Xóa ảnh này?</AlertDialogTitle><AlertDialogDescription>Ảnh sẽ bị xóa trực tiếp khỏi Cloudinary. Thao tác này không thể hoàn tác.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={deleting}>Hủy</AlertDialogCancel><AlertDialogAction className="gallery-delete-confirm" disabled={deleting} onClick={() => void deletePhoto()}>{deleting && <GalleryIcon className="gallery-spinner" name="refresh" size={15} />}{deleting ? 'Đang xóa...' : 'Xóa vĩnh viễn'}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
+      <Footer />
     </main>
   );
 }

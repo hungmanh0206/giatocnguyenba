@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedMembers } from '../lib/family.ts';
 import { computeFamilyStats } from '../lib/genealogy/family-stats.ts';
-import { drawTree, imageScale } from '../lib/tree-export.ts';
+import { buildMindmap, householdsAbove } from '../lib/mindmap.ts';
+import { imageScale } from '../lib/capture-view.ts';
 import { collapsedDescendantGroups, familyConnectors, layoutFamily } from '../lib/tree-layout.ts';
 import { collapseAtGeneration, FULL_TREE, scopeMembers } from '../lib/tree-view.ts';
 
@@ -70,22 +71,9 @@ test('statistics add up and leave out what is not recorded', () => {
   assert.equal(real.clan + real.daughtersInLaw + real.sonsInLaw + real.maternal, real.total);
 });
 
-test('the exported drawing escapes names and stays inside browser limits', () => {
-  const members = family.map((item) => (item.id === 'to' ? { ...item, name: 'A <b> & "c"' } : item));
-  const model = layoutFamily(members);
-  const drawing = drawTree({
-    groups: model.groups,
-    links: model.links,
-    lanes: model.generationLanes,
-    hidden: new Set(),
-    members,
-    title: 'Gia phả',
-    subtitle: '',
-  });
-  assert.ok(!drawing.svg.includes('<b>'));
-  assert.ok(!/NaN|undefined|Infinity/.test(drawing.svg));
-  const scale = imageScale(40_000, 2_000);
-  assert.ok(40_000 * scale <= 16_000);
+test('an exported image stays inside browser limits', () => {
+  assert.ok(40_000 * imageScale(40_000, 2_000) <= 16_000);
+  assert.equal(imageScale(800, 600), 2);
 });
 
 test('the compact tree is far narrower, without overlaps or crossed cards', () => {
@@ -130,4 +118,75 @@ test('the compact tree is far narrower, without overlaps or crossed cards', () =
       }
     }
   }
+});
+
+test('the mindmap shows every household once, under its parents and in tree order', () => {
+  const { groups, links } = layoutFamily(seedMembers);
+  const seen = [];
+  const walk = (node, parent) => {
+    seen.push(node.group.id);
+    if (parent) assert.ok(links.some((link) => link.source === parent.group.id && link.target === node.group.id));
+    const xs = node.children.map((child) => child.group.x);
+    assert.deepEqual(xs, [...xs].sort((a, b) => a - b));
+    node.children.forEach((child) => walk(child, node));
+  };
+  const roots = buildMindmap(groups, links);
+  roots.forEach((root) => walk(root));
+  assert.equal(seen.length, groups.length);
+  assert.equal(new Set(seen).size, groups.length);
+  const people = roots.reduce((sum, root) => sum + root.group.people.length + root.descendants, 0);
+  assert.equal(people, groups.reduce((sum, group) => sum + group.people.length, 0));
+});
+
+test('opening the households above a person makes that person visible', () => {
+  const { groups, links } = layoutFamily(seedMembers);
+  const collapsed = collapseAtGeneration(groups, links, 2);
+  for (const group of groups) {
+    const above = householdsAbove([group.people[0].id], groups, links);
+    const left = [...collapsed].filter((id) => !above.has(id));
+    assert.ok(!collapsedDescendantGroups(links, left).has(group.id), group.id);
+    assert.ok(!above.has(group.id));
+  }
+});
+
+test('Groq moves to the other model when the first is at its limit', async () => {
+  const { GroqProvider, GROQ_FALLBACK_MODEL } = await import('../lib/ai/providers/groq-provider.ts');
+  const realFetch = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (_url, init) => {
+    models.push(JSON.parse(init.body).model);
+    return models.length === 1
+      ? Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 })
+      : Response.json({ choices: [{ message: { content: 'ok' } }] });
+  };
+  try {
+    const result = await new GroqProvider('test').generate({ message: 'a', history: [], systemInstruction: 'x', context: {} });
+    assert.equal(result.answer, 'ok');
+    assert.equal(models[1], GROQ_FALLBACK_MODEL);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('an addressing question is answered for the person named first', async () => {
+  const { buildGenealogyContext } = await import('../lib/ai/context/build-genealogy-context.ts');
+  const base = { gender: 'male', isClanMember: true, lineageType: 'direct', branch: 1, spouses: [] };
+  const members = [
+    { ...base, id: 'a', name: 'Nguyễn Bá Linh', generation: 1, parents: [] },
+    { ...base, id: 'b', name: 'Nguyễn Bá Thớ', generation: 2, parents: ['a'] },
+  ];
+  const ask = (message) => buildGenealogyContext({ members, message }).addressing?.from;
+  assert.match(ask('Nguyễn Bá Thớ gọi Nguyễn Bá Linh là gì?'), /Thớ$/);
+  assert.match(ask('Nguyễn Bá Linh gọi Nguyễn Bá Thớ là gì?'), /Linh$/);
+});
+
+test('counting questions carry the family statistics', async () => {
+  const { buildGenealogyContext } = await import('../lib/ai/context/build-genealogy-context.ts');
+  const person = { gender: 'male', isClanMember: true, lineageType: 'direct', branch: 1, spouses: [], parents: [], generation: 1 };
+  const context = buildGenealogyContext({
+    members: [{ ...person, id: 'a', name: 'Nguyễn Bá A', born: 1900, died: 1980, lifeStatus: 'deceased' }],
+    message: 'Ai sống thọ nhất trong họ?',
+  });
+  assert.equal(context.statistics.total, 1);
+  assert.deepEqual(context.statistics.longestLived, { name: 'Ông Tổ: Nguyễn Bá A', age: 80 });
 });

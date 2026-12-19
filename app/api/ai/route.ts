@@ -3,38 +3,19 @@ import { buildAIContext } from '@/lib/ai/context';
 import { buildGeneralContext } from '@/lib/ai/context/build-general-context';
 import { createAIAgentToolRegistry } from '@/lib/ai/agent/tool-registry';
 import { loadFamilyMembers } from '@/lib/ai/context/load-family-members';
-import { getAIProvider, hasGeminiProvider } from '@/lib/ai/providers';
-import { MockProvider, structuredGenealogyAnswer } from '@/lib/ai/providers/mock-provider';
-import { buildSystemPrompt } from '@/lib/ai/system-prompt';
+import { getAIProvider, hasGeminiProvider, hasGroqProvider } from '@/lib/ai/providers';
+import { MockProvider, structuredCalendarAnswer, structuredGenealogyAnswer } from '@/lib/ai/providers/mock-provider';
+import { withinAIRateLimit } from '@/lib/ai/rate-limit';
+import { buildCompactPrompt, buildSystemPrompt } from '@/lib/ai/system-prompt';
 import { AIProviderError, type AIChatResponse } from '@/lib/ai/types';
 import { parseAIChatRequest } from '@/lib/ai/validation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const windowMs = 60_000;
-const maxRequestsPerWindow = 12;
 const responseDeadlineMs = 28_000;
-const requestWindows = new Map<string, { count: number; resetAt: number }>();
-
-function clientAddress(request: Request) {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-  );
-}
-
-function withinRateLimit(request: Request) {
-  const address = clientAddress(request);
-  const now = Date.now();
-  const existing = requestWindows.get(address);
-  if (!existing || existing.resetAt <= now) {
-    requestWindows.set(address, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (existing.count >= maxRequestsPerWindow) return false;
-  existing.count += 1;
-  return true;
-}
+/** Leaves time for another provider when the tool-calling model is slow. */
+const agentDeadlineMs = 8_000;
 
 function jsonError(message: string, status: number) {
   return NextResponse.json(
@@ -47,6 +28,18 @@ function asksForAppGuidance(message: string) {
   return /cách dùng|hướng dẫn|làm sao (?:xem|dùng|mở)|mở (?:cây )?gia phả|dùng (?:cây )?gia phả/i.test(
     message,
   );
+}
+
+/** A generic help text is no answer, so say that the service is busy instead. */
+function busyAnswer(
+  context: Awaited<ReturnType<typeof buildAIContext>>,
+  answer: string,
+) {
+  if (context.genealogy?.people.length || context.genealogy?.matches?.length || context.calendar) {
+    return answer;
+  }
+  if (!hasGeminiProvider() && !hasGroqProvider()) return answer;
+  return 'Dịch vụ AI đang quá tải nên mình chưa trả lời được câu này. Bạn thử lại sau ít phút nhé. Trong lúc chờ, các câu hỏi về cách xưng hô, cha mẹ, con cái, anh chị em, ngày giỗ và lịch âm vẫn được trả lời ngay từ dữ liệu gia phả.';
 }
 
 function logGenealogyResolution(
@@ -128,7 +121,7 @@ function logAgentRun({
 }
 
 export async function POST(request: Request) {
-  if (!withinRateLimit(request)) {
+  if (!withinAIRateLimit(request)) {
     return jsonError(
       'Trợ lý AI đang nhận nhiều yêu cầu. Vui lòng thử lại sau ít phút.',
       429,
@@ -180,9 +173,11 @@ export async function POST(request: Request) {
       history: parsed.history,
       context,
       systemInstruction: buildSystemPrompt(context),
+      compactInstruction: buildCompactPrompt(context),
       deadlineAt,
     };
-    const localAnswer = structuredGenealogyAnswer(localRequest);
+    const localAnswer =
+      structuredGenealogyAnswer(localRequest) || structuredCalendarAnswer(localRequest);
 
     // Relationship Engine answers are quicker and more dependable than a
     // remote model when the requested fact is already confirmed locally.
@@ -198,69 +193,61 @@ export async function POST(request: Request) {
       );
     }
 
-    // A factual request gets Gemini's tool-calling loop first. The prompt only
-    // contains a minimal resolved context; the registry supplies every further
-    // fact on demand from the configured family collection.
-    if (hasGeminiProvider() && (context.genealogy || context.calendar)) {
-      const registry = createAIAgentToolRegistry(await loadFamilyMembers());
-      try {
-        const result = await getAIProvider('gemini').generate({
-          message: parsed.message,
-          history: parsed.history,
-          context,
-          systemInstruction: buildSystemPrompt(context),
-          deadlineAt,
-          agentTools: registry,
-        });
-        const trace = registry.getTrace();
-        logAgentRun({
-          conversationId: parsed.conversationId,
-          context,
-          toolCalls: trace.calls,
-          toolResults: trace.summaries,
-          startedAt,
-          model:
-            process.env.GEMINI_MODEL?.trim() ||
-            process.env.AI_MODEL?.trim() ||
-            'gemini',
-        });
-        return NextResponse.json(
-          {
-            answer: result.answer,
-            provider: result.provider,
-            contextUsed: contextUsed(parsed, context),
-            ...(context.warnings.length ? { warnings: context.warnings } : {}),
-          } satisfies AIChatResponse,
-          { headers: { 'Cache-Control': 'no-store' } },
-        );
-      } catch (agentError) {
-        const trace = registry.getTrace();
-        logAgentRun({
-          conversationId: parsed.conversationId,
-          context,
-          toolCalls: trace.calls,
-          toolResults: [
-            ...trace.summaries,
-            `fallback:${agentError instanceof AIProviderError ? agentError.code : 'unavailable'}`,
-          ],
-          startedAt,
-          model:
-            process.env.GEMINI_MODEL?.trim() ||
-            process.env.AI_MODEL?.trim() ||
-            'gemini',
-        });
+    // A factual request gets a tool-calling loop first. The prompt only contains
+    // a minimal resolved context; the registry supplies every further fact on
+    // demand. Groq's token allowance has no room for that loop, so it answers
+    // once from the compact facts.
+    if (context.genealogy || context.calendar) {
+      const agents = [
+        ...(hasGeminiProvider() ? (['gemini'] as const) : []),
+        ...(hasGroqProvider() ? (['groq'] as const) : []),
+      ];
+      const members = agents.length ? await loadFamilyMembers() : [];
+      for (const [index, agent] of agents.entries()) {
+        const registry = createAIAgentToolRegistry(members);
+        const trace = (failure?: string) => {
+          const { calls, summaries } = registry.getTrace();
+          logAgentRun({
+            conversationId: parsed.conversationId,
+            context,
+            toolCalls: calls,
+            toolResults: failure ? [...summaries, `fallback:${failure}`] : summaries,
+            startedAt,
+            model: agent,
+          });
+        };
+        try {
+          const result = await getAIProvider(agent).generate({
+            ...localRequest,
+            // Only the last provider may use all the time that is left.
+            deadlineAt:
+              index < agents.length - 1 ? startedAt + agentDeadlineMs : deadlineAt,
+            ...(agent === 'gemini' ? { agentTools: registry } : {}),
+          });
+          trace();
+          return NextResponse.json(
+            {
+              answer: result.answer,
+              provider: result.provider,
+              contextUsed: contextUsed(parsed, context),
+              ...(context.warnings.length ? { warnings: context.warnings } : {}),
+            } satisfies AIChatResponse,
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        } catch (agentError) {
+          trace(agentError instanceof AIProviderError ? agentError.code : 'unavailable');
+        }
       }
     }
 
-    const result = await getAIProvider().generate({
-      message: parsed.message,
-      history: parsed.history,
-      context,
-      systemInstruction: buildSystemPrompt(context),
-      deadlineAt,
-    });
+    // Every configured model has already been tried for a factual request.
+    const result = await (context.genealogy || context.calendar
+      ? new MockProvider()
+      : getAIProvider()
+    ).generate(localRequest);
     const response: AIChatResponse = {
-      answer: result.answer,
+      answer:
+        result.provider === 'mock' ? busyAnswer(context, result.answer) : result.answer,
       provider: result.provider,
       contextUsed: contextUsed(parsed, context),
       ...(context.warnings.length ? { warnings: context.warnings } : {}),
@@ -286,7 +273,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json(
       {
-        answer: result.answer,
+        answer: busyAnswer(context, result.answer),
         provider: result.provider,
         contextUsed: contextUsed(parsed, context),
         warnings: ['Dịch vụ AI đang chậm; câu trả lời này dùng dữ liệu dự phòng của hệ thống.'],

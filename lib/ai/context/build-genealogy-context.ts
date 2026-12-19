@@ -8,10 +8,13 @@ import {
   type Member,
 } from '../../family.ts';
 import { createGenealogyTools } from '../../genealogy/tools.ts';
+import { computeFamilyStats } from '../../genealogy/family-stats.ts';
+import { lookupKinship } from '../../genealogy/kinship-lookup.ts';
 import { getRelationship } from '../../genealogy/relationship-engine.ts';
 import { getMemorialEvents } from '../../lunar-calendar/service.ts';
 import { vietnamToday } from '../../lunar.ts';
 import type {
+  AIFamilyStatistics,
   AIGenealogyContext,
   AIGenealogyPerson,
   AIPersonFact,
@@ -59,6 +62,7 @@ function contextualPerson(
   );
   return {
     person: personFact(person, members),
+    ...(person.biography ? { biography: person.biography.slice(0, 900) } : {}),
     parents,
     spouses,
     children,
@@ -101,6 +105,35 @@ function contextualPerson(
           ]
         : [];
     }),
+  };
+}
+
+function familyStatistics(members: Member[]): AIFamilyStatistics {
+  const stats = computeFamilyStats(members, members, vietnamToday().getFullYear());
+  const aged = (entry: typeof stats.lifespan.longest) =>
+    entry ? { name: memberName(entry.person), age: entry.age } : undefined;
+  const peoplePerBranch: Record<string, number> = {};
+  for (const person of members) {
+    const branch = memberBranchName(person, members);
+    peoplePerBranch[branch] = (peoplePerBranch[branch] || 0) + 1;
+  }
+  return {
+    total: stats.total,
+    male: stats.male,
+    female: stats.female,
+    living: stats.living,
+    deceased: stats.deceased,
+    unknownLife: stats.unknownLife,
+    peoplePerGeneration: Object.fromEntries(
+      stats.generations.map((row) => [`đời ${row.generation}`, row.total]),
+    ),
+    peoplePerBranch,
+    averageLifespan: stats.lifespan.average,
+    longestLived: aged(stats.lifespan.longest),
+    oldestLiving: aged(stats.lifespan.oldestLiving),
+    mostChildren: stats.largestFamilies
+      .slice(0, 3)
+      .map((family) => ({ name: memberName(family.person), children: family.children })),
   };
 }
 
@@ -160,8 +193,15 @@ export function buildGenealogyContext({
         personFact(person, members),
       ),
     }));
+  // "A gọi B là gì" is about A first, so keep the order of the question.
+  const asked = message.toLocaleLowerCase('vi');
+  const position = (query: string) => {
+    const index = asked.indexOf(query.toLocaleLowerCase('vi'));
+    return index < 0 ? asked.length : index;
+  };
   const resolvedPeople = resolutions
     .filter((resolution) => resolution.status === 'RESOLVED')
+    .sort((left, right) => position(left.query) - position(right.query))
     .flatMap((resolution) => resolution.people);
   const people = [selected, ...resolvedPeople, ...references]
     .filter((person): person is Member => Boolean(person))
@@ -177,7 +217,12 @@ export function buildGenealogyContext({
       ? undefined
       : tools.getRelationship(people[0].id, people[1].id);
 
+  const addressing = relationship
+    ? lookupKinship(people[0].id, people[1].id, members)
+    : undefined;
+
   return {
+    ...(people.length ? {} : { statistics: familyStatistics(members) }),
     people: people.map((person) => contextualPerson(person, members)),
     ...(references.length
       ? {
@@ -191,6 +236,17 @@ export function buildGenealogyContext({
       ? { matches: matched.map((person) => personFact(person, members)) }
       : {}),
     ...(relationship ? { relationship } : {}),
+    ...(addressing?.aCallsB
+      ? {
+          addressing: {
+            from: memberName(people[0]),
+            to: memberName(people[1]),
+            fromCallsTo: addressing.aCallsB,
+            toCallsFrom: addressing.bCallsA,
+            notes: addressing.notes,
+          },
+        }
+      : {}),
     ...(ambiguities.length ? { ambiguities } : {}),
     ...(includeMemorials
       ? {
