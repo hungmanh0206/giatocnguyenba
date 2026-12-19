@@ -116,6 +116,20 @@ function messageFor(error: unknown, context: 'connection' | 'write' = 'connectio
   return 'Không thể kết nối Firebase. Kiểm tra cấu hình, quyền truy cập và kết nối mạng.';
 }
 
+/** Lets visitors see an edit at once instead of within the hour. */
+async function refreshSharedMembers() {
+  try {
+    const token = await getFirebaseServices().auth.currentUser?.getIdToken();
+    if (!token) return;
+    await fetch('/api/family/members/refresh', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    console.warn('[family] The shared copy could not be refreshed', error);
+  }
+}
+
 export function FamilyProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<Member[]>(seedMembers);
   const [user, setUser] = useState<FamilyConnection['user']>(null);
@@ -154,38 +168,67 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Firestore charges for every record read. Visitors therefore get the copy
+  // the server keeps; only someone who can edit listens to the records live.
+  const editing = canEditFamily(role);
   useEffect(() => {
     if (!isFirebaseConfigured) return;
 
-    try {
-      const { db } = getFirebaseServices();
-      return subscribeToFamilyMembers(
-        db,
-        (nextMembers) => {
-          if (nextMembers.length) {
-            setMembers(nextMembers);
-            setDataStatus({ mode: 'connected' });
-            return;
-          }
+    let active = true;
+    let stopListening: (() => void) | undefined;
+    const listen = () => {
+      try {
+        const { db } = getFirebaseServices();
+        stopListening = subscribeToFamilyMembers(
+          db,
+          (nextMembers) => {
+            if (nextMembers.length) {
+              setMembers(nextMembers);
+              setDataStatus({ mode: 'connected' });
+              return;
+            }
 
-          setMembers(seedMembers);
-          setDataStatus({
-            mode: 'demo',
-            message: 'Firestore chưa có hồ sơ hợp lệ, đang hiển thị dữ liệu mẫu.',
-          });
-        },
-        (error) => {
-          setMembers(seedMembers);
-          setDataStatus({
-            mode: 'demo',
-            message: `Không thể tải Firestore (${messageFor(error)}). Đang hiển thị dữ liệu mẫu.`,
-          });
-        },
-      );
-    } catch (error) {
-      setDataStatus({ mode: 'error', message: messageFor(error) });
+            setMembers(seedMembers);
+            setDataStatus({
+              mode: 'demo',
+              message: 'Firestore chưa có hồ sơ hợp lệ, đang hiển thị dữ liệu mẫu.',
+            });
+          },
+          (error) => {
+            // Records already on screen are newer than the bundled ones.
+            setDataStatus({
+              mode: 'demo',
+              message: `Không thể tải Firestore (${messageFor(error)}). Đang hiển thị dữ liệu đã lưu trước đó.`,
+            });
+          },
+        );
+      } catch (error) {
+        setDataStatus({ mode: 'error', message: messageFor(error) });
+      }
+    };
+
+    if (editing) {
+      // No saving on top of the shared copy, which may be older.
+      setDataStatus({ mode: 'loading' });
+      listen();
+    } else {
+      fetch('/api/family/members', { cache: 'no-store' })
+        .then(async (response) => {
+          if (!response.ok) throw new Error(String(response.status));
+          const data = (await response.json()) as { members: Member[] };
+          if (!active) return;
+          setMembers(data.members);
+          setDataStatus({ mode: 'connected' });
+        })
+        .catch(() => {
+          if (active) listen();
+        });
     }
-  }, []);
+    return () => {
+      active = false;
+      stopListening?.();
+    };
+  }, [editing]);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !user) return;
@@ -249,6 +292,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     try {
       const { db } = getFirebaseServices();
       await saveFirestoreMember(db, person);
+      void refreshSharedMembers();
       return null;
     } catch (error) {
       return messageFor(error, 'write');
@@ -278,6 +322,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
     try {
       const { db } = getFirebaseServices();
       await deleteFirestoreMember(db, memberId);
+      void refreshSharedMembers();
       return null;
     } catch (error) {
       return messageFor(error, 'write');

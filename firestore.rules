@@ -49,7 +49,7 @@ service cloud.firestore {
 
     function validMember(memberId) {
       let data = request.resource.data;
-      return data.keys().hasOnly(['id', 'name', 'displayName', 'nameKnown', 'tabooName', 'styleName', 'gender', 'isClanMember', 'lineageType', 'generation', 'branch', 'branchOrigin', 'sourceContextParentId', 'siblingOrder', 'born', 'died', 'diedText', 'deathDate', 'lifeStatus', 'parents', 'spouses', 'anniversary', 'biography', 'hometown', 'needsVerification', 'sourceReference', 'createdAt', 'updatedAt'])
+      return data.keys().hasOnly(['id', 'name', 'displayName', 'nameKnown', 'tabooName', 'styleName', 'gender', 'isClanMember', 'lineageType', 'generation', 'branch', 'branchOrigin', 'sourceContextParentId', 'siblingOrder', 'born', 'died', 'diedText', 'deathDate', 'lifeStatus', 'parents', 'spouses', 'parentRelations', 'spouseRelations', 'anniversary', 'biography', 'hometown', 'needsVerification', 'sourceReference', 'createdAt', 'updatedAt'])
         && data.keys().hasAll(['id', 'name', 'displayName', 'nameKnown', 'tabooName', 'styleName', 'gender', 'isClanMember', 'lineageType', 'generation', 'branch', 'branchOrigin', 'sourceContextParentId', 'siblingOrder', 'born', 'died', 'diedText', 'deathDate', 'lifeStatus', 'parents', 'spouses', 'anniversary', 'biography', 'hometown', 'needsVerification', 'sourceReference', 'createdAt', 'updatedAt'])
         && data.id == memberId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
@@ -76,6 +76,8 @@ service cloud.firestore {
         && (data.lifeStatus == null || data.lifeStatus == 'deceased' || (data.died == null && data.diedText == null && data.deathDate == null && data.anniversary == null))
         && data.parents is list && data.parents.size() <= 2
         && data.spouses is list && data.spouses.size() <= 10
+        && data.get('parentRelations', []) is list && data.get('parentRelations', []).size() <= 2
+        && data.get('spouseRelations', []) is list && data.get('spouseRelations', []).size() <= 10
         && validAnniversary(data.anniversary)
         && (data.biography == null || (data.biography is string && data.biography.size() <= 5000))
         && (data.hometown == null || (data.hometown is string && data.hometown.size() <= 100))

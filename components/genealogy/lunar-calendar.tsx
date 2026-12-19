@@ -78,7 +78,7 @@ const astrologyEnabled = process.env.NEXT_PUBLIC_ASTROLOGY_ENABLED !== 'false';
 const activityToolStorageKey = 'nguyen-ba-activity-tool-session-v1';
 const fortuneToolStorageKey = 'nguyen-ba-fortune-tool-session-v1';
 const aiModelOptions = [
-  { value: 'auto', label: 'Tự động (Gemini → Groq)' },
+  { value: 'auto', label: 'Tự động (Groq, dự phòng Gemini)' },
   { value: 'gemini', label: 'Gemini' },
   { value: 'groq', label: 'Groq GPT-OSS 120B' },
 ];

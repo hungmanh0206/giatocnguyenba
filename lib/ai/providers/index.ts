@@ -35,16 +35,18 @@ function createGroqProvider() {
   return new GroqProvider(apiKey, process.env.GROQ_MODEL?.trim() || undefined);
 }
 
+/** Groq answers in about a second, so it goes first unless told otherwise. */
+export function preferredProvider() {
+  return (
+    process.env.AI_PROVIDER?.trim().toLocaleLowerCase() ||
+    (hasGroqProvider() ? 'groq' : hasGeminiProvider() ? 'gemini' : 'mock')
+  );
+}
+
 export function getAIProvider(
   preference: AIModelPreference = 'auto',
 ): AIProvider {
-  const provider =
-    process.env.AI_PROVIDER?.trim().toLocaleLowerCase() ||
-    (process.env.GEMINI_API_KEY
-      ? 'gemini'
-      : process.env.GROQ_API_KEY
-        ? 'groq'
-        : 'mock');
+  const provider = preferredProvider();
   if (provider === 'mock') return new MockProvider();
   if (provider !== 'gemini' && provider !== 'groq')
     throw new AIProviderError('configuration');

@@ -3,7 +3,7 @@ import { buildAIContext } from '@/lib/ai/context';
 import { buildGeneralContext } from '@/lib/ai/context/build-general-context';
 import { createAIAgentToolRegistry } from '@/lib/ai/agent/tool-registry';
 import { loadFamilyMembers } from '@/lib/ai/context/load-family-members';
-import { getAIProvider, hasGeminiProvider, hasGroqProvider } from '@/lib/ai/providers';
+import { getAIProvider, hasGeminiProvider, hasGroqProvider, preferredProvider } from '@/lib/ai/providers';
 import { MockProvider, structuredCalendarAnswer, structuredGenealogyAnswer } from '@/lib/ai/providers/mock-provider';
 import { withinAIRateLimit } from '@/lib/ai/rate-limit';
 import { buildCompactPrompt, buildSystemPrompt } from '@/lib/ai/system-prompt';
@@ -199,9 +199,11 @@ export async function POST(request: Request) {
     // once from the compact facts.
     if (context.genealogy || context.calendar) {
       const agents = [
-        ...(hasGeminiProvider() ? (['gemini'] as const) : []),
         ...(hasGroqProvider() ? (['groq'] as const) : []),
+        ...(hasGeminiProvider() ? (['gemini'] as const) : []),
       ];
+      if (preferredProvider() === 'gemini') agents.reverse();
+      let incomplete: AIChatResponse | null = null;
       const members = agents.length ? await loadFamilyMembers() : [];
       for (const [index, agent] of agents.entries()) {
         const registry = createAIAgentToolRegistry(members);
@@ -225,18 +227,32 @@ export async function POST(request: Request) {
             ...(agent === 'gemini' ? { agentTools: registry } : {}),
           });
           trace();
-          return NextResponse.json(
-            {
-              answer: result.answer,
-              provider: result.provider,
-              contextUsed: contextUsed(parsed, context),
-              ...(context.warnings.length ? { warnings: context.warnings } : {}),
-            } satisfies AIChatResponse,
-            { headers: { 'Cache-Control': 'no-store' } },
-          );
+          const answer: AIChatResponse = {
+            answer: result.answer,
+            provider: result.provider,
+            contextUsed: contextUsed(parsed, context),
+            ...(context.warnings.length ? { warnings: context.warnings } : {}),
+          };
+          // Groq only sees a summary; Gemini can look the missing fact up.
+          if (
+            agent === 'groq' &&
+            index < agents.length - 1 &&
+            /chưa có dữ liệu/i.test(result.answer)
+          ) {
+            incomplete = answer;
+            continue;
+          }
+          return NextResponse.json(answer, {
+            headers: { 'Cache-Control': 'no-store' },
+          });
         } catch (agentError) {
           trace(agentError instanceof AIProviderError ? agentError.code : 'unavailable');
         }
+      }
+      if (incomplete) {
+        return NextResponse.json(incomplete, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
       }
     }
 

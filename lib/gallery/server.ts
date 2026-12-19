@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { revalidateTag, unstable_cache } from 'next/cache';
 import { getFirebaseAdminServices } from '@/lib/firebase/admin';
 import {
   GALLERY_MAX_FILE_BYTES,
@@ -264,19 +265,28 @@ function applyGalleryMetadata(photo: GalleryPhoto, metadata: GalleryMetadata | u
   };
 }
 
-async function galleryMetadataByPhotoId() {
-  try {
+const GALLERY_METADATA_TAG = 'gallery-metadata';
+
+/** Shared by every visitor, because Firestore charges for each record read. */
+const readGalleryMetadata = unstable_cache(
+  async () => {
     const snapshot = await getFirebaseAdminServices()
       .db.collection('families')
       .doc(familyId)
       .collection('galleryMetadata')
       .get();
-    return new Map(
-      snapshot.docs.flatMap((document) => {
-        const metadata = galleryMetadataFromData(document.data());
-        return metadata ? [[document.id, metadata] as const] : [];
-      }),
-    );
+    return snapshot.docs.flatMap((document): Array<[string, GalleryMetadata]> => {
+      const metadata = galleryMetadataFromData(document.data());
+      return metadata ? [[document.id, metadata]] : [];
+    });
+  },
+  ['gallery-metadata-v1'],
+  { tags: [GALLERY_METADATA_TAG], revalidate: 3600 },
+);
+
+async function galleryMetadataByPhotoId() {
+  try {
+    return new Map(await readGalleryMetadata());
   } catch (error) {
     console.warn('[gallery] Photo details could not be read', {
       reason: (error as { code?: unknown }).code ?? 'unknown',
@@ -295,6 +305,7 @@ async function saveGalleryMetadata(photo: GalleryPhoto) {
     updatedAt: photo.updatedAt || new Date().toISOString(),
   };
   await galleryMetadataRef(photo.id).set(metadata, { merge: true });
+  revalidateTag(GALLERY_METADATA_TAG, { expire: 0 });
 }
 
 function photoInput(input: Record<string, unknown>): GalleryDetails {
@@ -554,6 +565,7 @@ export async function deleteGalleryPhoto(photoId: string) {
   await cloudinaryAsset(publicId);
   await destroyCloudinaryAsset(publicId);
   await galleryMetadataRef(photoId).delete();
+  revalidateTag(GALLERY_METADATA_TAG, { expire: 0 });
 }
 
 export function galleryErrorStatus(error: unknown) {

@@ -114,8 +114,11 @@
 
 /* Mindmap: each generation is one step further right, lines run down the left. */
 .mindmap { --step: 38px; --line: #b59a76; --mid: 30px; position: absolute; inset: 0; z-index: 0; overflow: auto; overscroll-behavior: contain; }
-.mindmap + .tree-controls { left: 50%; transform: translateX(-50%); }
-.mindmap-tree { width: fit-content; min-width: min(100%, 720px); margin: 0 auto; padding: 24px 24px 96px; }
+/* Same box and corner as the zoom bar of the diagram. */
+.mindmap + .tree-controls button:not(.icon-button) { height: 42px; padding-inline: 12px; font-size: 14px; font-weight: 600; }
+/* Wide screens: the list starts to the right of the box, so they never meet. */
+@media (min-width: 1200px) { .mindmap { padding-left: 300px; } }
+.mindmap-tree { width: fit-content; min-width: min(100%, 720px); margin: 0 auto; padding: 24px 24px 88px; }
 .mindmap li { position: relative; }
 .mindmap ul ul { padding-left: var(--step); }
 .mindmap ul ul > li::before { position: absolute; top: 0; bottom: 0; left: calc(15px - var(--step)); border-left: 1.5px solid var(--line); content: ''; }
@@ -145,8 +148,8 @@
   .tree-view-switch { margin-left: auto; }
   .tree-view-switch button { min-height: 36px; padding-inline: 10px; }
   .mindmap { --step: 18px; }
-  .mindmap-tree { width: auto; min-width: 0; padding: 16px 12px 110px; }
-  .mindmap + .tree-controls { left: 14px; transform: none; }
+  .mindmap-tree { width: auto; min-width: 0; padding: 16px 12px 80px; }
+  .mindmap + .tree-controls button:not(.icon-button) { height: 37px; }
   .mindmap-row { flex-wrap: wrap; }
   .mindmap-card { flex: 1 1 100%; }
   .mindmap-people { flex-direction: column; }
