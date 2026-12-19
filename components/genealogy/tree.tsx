@@ -29,7 +29,9 @@ import {
 } from '@/lib/family';
 import {
   collapsedDescendantGroups,
+  familyConnectors,
   layoutFamily,
+  type FamilyConnector,
   type Household,
 } from '@/lib/tree-layout';
 import { lookupKinship } from '@/lib/genealogy/kinship-lookup';
@@ -64,69 +66,25 @@ type FamilyUnitData = {
 type FamilyUnitNode = Node<FamilyUnitData, 'family-unit' | 'root-family'>;
 type GenerationBandNode = Node<{ generation: number }, 'generation-band'>;
 
-type FamilyBranchEdgeData = {
-  children: Array<{
-    targetX: number;
-    maternal: boolean;
-    sourceContext: boolean;
-  }>;
-  sourceContext?: boolean;
-};
-type FamilyBranchEdgeType = Edge<FamilyBranchEdgeData, 'family-branch'>;
+type FamilyBranchEdgeType = Edge<Pick<FamilyConnector, 'lines'>, 'family-branch'>;
 
 /** Low enough for the whole genealogy to fit on one screen. */
 const MIN_ZOOM = 0.05;
 const FAMILY_CONNECTOR_COLOR = '#74502f';
 
-function FamilyBranchEdge({
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  data,
-  ...edge
-}: EdgeProps<FamilyBranchEdgeType>) {
-  const children = data?.children.length
-    ? data.children
-    : [{ targetX, maternal: false, sourceContext: false }];
-  const busY =
-    sourceY +
-    Math.max(
-      data?.sourceContext ? 46 : 32,
-      Math.min(data?.sourceContext ? 66 : 58, (targetY - sourceY) * 0.38),
-    );
-  const left = Math.min(...children.map((child) => child.targetX));
-  const right = Math.max(...children.map((child) => child.targetX));
-  const trunkPath = `M ${sourceX},${sourceY} L ${sourceX},${busY} L ${left},${busY} L ${right},${busY}`;
-
-  return (
-    <>
-      <BaseEdge
-        {...edge}
-        id={`${edge.id}-trunk`}
-        path={trunkPath}
-        style={{
-          ...edge.style,
-          stroke: FAMILY_CONNECTOR_COLOR,
-          strokeDasharray: data?.sourceContext ? '5 5' : undefined,
-        }}
-      />
-      {children.map((child, index) => (
-        <BaseEdge
-          {...edge}
-          id={`${edge.id}-child-${index}`}
-          key={index}
-          path={`M ${child.targetX},${busY} L ${child.targetX},${targetY}`}
-          style={{
-            ...edge.style,
-            stroke: FAMILY_CONNECTOR_COLOR,
-            strokeDasharray:
-              child.maternal || child.sourceContext ? '5 5' : undefined,
-          }}
-        />
-      ))}
-    </>
-  );
+function FamilyBranchEdge({ id, data, style }: EdgeProps<FamilyBranchEdgeType>) {
+  return data?.lines.map((line, index) => (
+    <BaseEdge
+      id={`${id}-${index}`}
+      key={index}
+      path={line.d}
+      style={{
+        ...style,
+        stroke: FAMILY_CONNECTOR_COLOR,
+        strokeDasharray: line.dashed ? '5 5' : undefined,
+      }}
+    />
+  ));
 }
 
 function PersonArea({
@@ -335,6 +293,7 @@ function TreeCanvas() {
   const [generation, setGeneration] = useState(params.get('generation') || 'all');
   const [scope, setScope] = useState<TreeScope>(FULL_TREE);
   const [depth, setDepth] = useState('all');
+  const [compact, setCompact] = useState(true);
   const [focus, setFocus] = useState<TreeFocus | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Member | null>(null);
@@ -349,8 +308,8 @@ function TreeCanvas() {
   const flow = useReactFlow();
   const scopedMembers = useMemo(() => scopeMembers(members, scope), [members, scope]);
   const model = useMemo(
-    () => layoutFamily(scopedMembers, collapsed),
-    [collapsed, scopedMembers],
+    () => layoutFamily(scopedMembers, collapsed, { compact }),
+    [collapsed, compact, scopedMembers],
   );
   const treeMembers = useMemo(
     () => scopedMembers.filter((member) => model.visibleMemberIds.has(member.id)),
@@ -531,8 +490,9 @@ function TreeCanvas() {
     if (!ready || initialTreeLayout.current) return;
     initialTreeLayout.current = true;
     if (selectedPersonParam || connectionIds) return;
-    // Opens at a readable size; "Vừa màn hình" shows everything.
-    showWholeTree(0.2, 0);
+    // A phone is too narrow for the whole tree, so it opens closer in.
+    const phone = window.matchMedia('(max-width: 720px)').matches;
+    showWholeTree(phone ? 0.2 : MIN_ZOOM, 0);
   }, [connectionIds, ready, selectedPersonParam, showWholeTree]);
 
   useEffect(() => {
@@ -599,46 +559,22 @@ function TreeCanvas() {
       data: { generation: lane.generation },
     }),
   );
-  const edges: FamilyBranchEdgeType[] = [];
-  const linksBySource = new Map<string, typeof model.links>();
-  for (const link of model.links) {
-    const links = linksBySource.get(link.source) || [];
-    links.push(link);
-    linksBySource.set(link.source, links);
-  }
-  for (const [source, links] of linksBySource) {
-    for (const sourceContext of [false, true]) {
-      const targets = links
-        .filter((link) => (link.branchType === 'source-context') === sourceContext)
-        .map((link) => ({ link, group: model.groups.find((group) => group.id === link.target) }))
-        .filter(
-          (entry): entry is { link: (typeof links)[number]; group: Household } =>
-            !!entry.group,
-        );
-      if (!targets.length) continue;
-
-      edges.push({
-        id: `${source}-family-bus-${sourceContext ? 'context' : 'direct'}`,
-        source,
-        target: targets[0].group.id,
-        sourceHandle: 'family-out',
-        targetHandle: 'family-in',
-        type: 'family-branch',
-        hidden:
-          hidden.has(source) ||
-          targets.every(({ group }) => hidden.has(group.id)),
-        data: {
-          sourceContext,
-          children: targets.map(({ link, group }) => ({
-            targetX: group.x + group.width / 2,
-            maternal: link.branchType === 'maternal-terminal',
-            sourceContext: link.branchType === 'source-context',
-          })),
-        },
-        style: { stroke: FAMILY_CONNECTOR_COLOR, strokeWidth: 1.35 },
-      });
-    }
-  }
+  const edges: FamilyBranchEdgeType[] = familyConnectors(
+    model.groups,
+    model.links,
+    model.generationLanes,
+  ).map((connector) => ({
+    id: connector.id,
+    source: connector.source,
+    target: connector.targets[0],
+    sourceHandle: 'family-out',
+    targetHandle: 'family-in',
+    type: 'family-branch',
+    hidden:
+      hidden.has(connector.source) || connector.targets.every((id) => hidden.has(id)),
+    data: { lines: connector.lines },
+    style: { strokeWidth: 1.35 },
+  }));
   const scopeRoot = scope.rootId && members.find((member) => member.id === scope.rootId);
   const shownCount = model.groups
     .filter((group) => !hidden.has(group.id))
@@ -729,6 +665,11 @@ function TreeCanvas() {
               depth={depth}
               onDepthChange={changeDepth}
               maxGeneration={maxGeneration}
+              compact={compact}
+              onCompactChange={(value) => {
+                setCompact(value);
+                showWholeTree();
+              }}
               drawing={() => ({
                 groups: model.groups,
                 links: model.links,

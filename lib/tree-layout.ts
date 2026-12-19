@@ -11,7 +11,12 @@ export const TERMINAL_NODE_HEIGHT = 118;
 export const PERSON_WIDTH = FAMILY_UNIT_WIDTH;
 export const PERSON_HEIGHT = FAMILY_UNIT_HEIGHT;
 export const PERSON_GAP = 36;
-const SIBLING_GAP = 48;
+const SIBLING_GAP = 32;
+/** Childless siblings share a column of at most this many cards. */
+const STACK_SIZE = 3;
+const STACK_GAP = 18;
+/** Room left of a column for the line that joins its cards. */
+const STACK_RAIL = 20;
 const ROOT_GAP = 104;
 const GENERATION_GAP = 148;
 
@@ -30,6 +35,8 @@ export type Household = {
   height: number;
   x: number;
   y: number;
+  /** In a column of siblings: the line joins the card's left side. */
+  stacked?: boolean;
 };
 
 export type FamilyLink = {
@@ -43,6 +50,8 @@ export type FamilyLink = {
 export type GenerationLane = {
   generation: number;
   y: number;
+  /** Bottom of the tallest card or column; connectors run below it. */
+  bottom: number;
 };
 
 export function collapsedDescendantGroups(
@@ -158,6 +167,7 @@ function familyHeight(
 export function layoutFamily(
   members: Member[],
   collapsed: Iterable<string> = [],
+  { compact = false }: { compact?: boolean } = {},
 ) {
   const lookup = new Map(members.map((person) => [person.id, person]));
   const indexOf = new Map(members.map((person, index) => [person.id, index]));
@@ -321,8 +331,6 @@ export function layoutFamily(
     }
   }
 
-  // Give every descendant branch its own horizontal span. A parent is centred in
-  // that span, so sibling branches remain ordered and their connectors cannot cross.
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const childrenByGroup = new Map<string, Household[]>();
   const parentGroups = new Set<string>();
@@ -338,76 +346,145 @@ export function layoutFamily(
     children.sort((a, b) => compareGroups(a, b, indexOf));
   }
 
-  const subtreeWidth = new Map<string, number>();
-  function measureSubtree(group: Household): number {
-    const cached = subtreeWidth.get(group.id);
-    if (cached) return cached;
-    const children = collapsedGroups.has(group.id)
-      ? []
-      : (childrenByGroup.get(group.id) || []);
-    const childrenWidth = children.length
-      ? children.reduce((total, child) => total + measureSubtree(child), 0) +
-        (children.length - 1) * SIBLING_GAP
-      : 0;
-    const width = Math.max(group.width, childrenWidth);
-    subtreeWidth.set(group.id, width);
-    return width;
-  }
+  // Each branch is packed against the one before it, generation by generation,
+  // so a small branch can sit above the wide descendants of its neighbour.
+  // Siblings keep their order and no two cards of a generation overlap.
+  type Contour = Map<number, { left: number; right: number }>;
+  type Block = { members: Household[]; offset: number };
+  const blocksOf = new Map<string, Block[]>();
+  const measured = new Set<string>();
 
-  function placeSubtree(group: Household, left: number) {
-    const width = measureSubtree(group);
-    const children = collapsedGroups.has(group.id)
-      ? []
-      : (childrenByGroup.get(group.id) || []);
-    const childrenWidth = children.length
-      ? children.reduce((total, child) => total + measureSubtree(child), 0) +
-        (children.length - 1) * SIBLING_GAP
-      : 0;
-    let childLeft = left + (width - childrenWidth) / 2;
+  function siblingBlocks(children: Household[]): Block[] {
+    const blocks: Block[] = [];
+    let run: Household[] = [];
+    const flush = () => {
+      const columns = Math.ceil(run.length / STACK_SIZE);
+      let start = 0;
+      // Spread evenly: four siblings make 2 + 2, not 3 + 1.
+      for (let column = 0; column < columns; column += 1) {
+        const size = Math.ceil((run.length - start) / (columns - column));
+        blocks.push({ members: run.slice(start, start + size), offset: 0 });
+        start += size;
+      }
+      run = [];
+    };
     for (const child of children) {
-      placeSubtree(child, childLeft);
-      childLeft += measureSubtree(child) + SIBLING_GAP;
+      const sameLane = !run.length || run[0].generation === child.generation;
+      if (compact && !childrenByGroup.has(child.id)) {
+        if (!sameLane) flush();
+        run.push(child);
+      } else {
+        flush();
+        blocks.push({ members: [child], offset: 0 });
+      }
     }
-    group.x = left + (width - group.width) / 2;
+    flush();
+    return blocks;
   }
 
-  const roots = groups
+  function widen(contour: Contour, generation: number, left: number, right: number) {
+    const current = contour.get(generation);
+    contour.set(generation, {
+      left: Math.min(left, current?.left ?? left),
+      right: Math.max(right, current?.right ?? right),
+    });
+  }
+
+  /** Space the branch takes in each generation, relative to its top card. */
+  function measureBranch(group: Household): Contour {
+    measured.add(group.id);
+    const contour: Contour = new Map();
+    const children = collapsedGroups.has(group.id)
+      ? []
+      : (childrenByGroup.get(group.id) || []).filter((child) => !measured.has(child.id));
+    const blocks = siblingBlocks(children);
+    const placed: Contour = new Map();
+    for (const block of blocks) {
+      let own: Contour;
+      if (block.members.length > 1) {
+        block.members.forEach((member) => measured.add(member.id));
+        const half = Math.max(...block.members.map((member) => member.width)) / 2;
+        own = new Map([
+          [block.members[0].generation, { left: -half - STACK_RAIL, right: half }],
+        ]);
+      } else {
+        own = measureBranch(block.members[0]);
+      }
+      let offset = -Infinity;
+      for (const [generation, span] of own) {
+        const before = placed.get(generation);
+        if (before) offset = Math.max(offset, before.right + SIBLING_GAP - span.left);
+      }
+      block.offset = Number.isFinite(offset) ? offset : 0;
+      for (const [generation, span] of own) {
+        widen(placed, generation, span.left + block.offset, span.right + block.offset);
+      }
+    }
+    if (blocks.length) {
+      const middle = (blocks[0].offset + blocks[blocks.length - 1].offset) / 2;
+      for (const block of blocks) block.offset -= middle;
+      for (const [generation, span] of placed) {
+        widen(contour, generation, span.left - middle, span.right - middle);
+      }
+    }
+    widen(contour, group.generation, -group.width / 2, group.width / 2);
+    blocksOf.set(group.id, blocks);
+    return contour;
+  }
+
+  // Distance from the top of the generation lane, inside a column.
+  const stackOffset = new Map<string, number>();
+  function placeBranch(group: Household, centre: number) {
+    group.x = centre - group.width / 2;
+    for (const block of blocksOf.get(group.id) || []) {
+      const blockCentre = centre + block.offset;
+      if (block.members.length === 1) {
+        placeBranch(block.members[0], blockCentre);
+        continue;
+      }
+      const width = Math.max(...block.members.map((member) => member.width));
+      const left = blockCentre - width / 2;
+      let top = 0;
+      for (const member of block.members) {
+        member.x = left;
+        member.stacked = true;
+        stackOffset.set(member.id, top);
+        top += member.height + STACK_GAP;
+      }
+    }
+  }
+
+  let forestRight = 0;
+  function placeTree(root: Household) {
+    const spans = [...measureBranch(root).values()];
+    const left = Math.min(...spans.map((span) => span.left));
+    placeBranch(root, forestRight - left);
+    forestRight += Math.max(...spans.map((span) => span.right)) - left + ROOT_GAP;
+  }
+  groups
     .filter((group) => !parentGroups.has(group.id))
     .sort((a, b) =>
       a.generation - b.generation || compareGroups(a, b, indexOf),
-    );
-  const forestWidth = roots.length
-    ? roots.reduce((total, group) => total + measureSubtree(group), 0) +
-      (roots.length - 1) * ROOT_GAP
-    : 0;
-  let forestLeft = -forestWidth / 2;
-  for (const root of roots) {
-    placeSubtree(root, forestLeft);
-    forestLeft += measureSubtree(root) + ROOT_GAP;
-  }
-
+    )
+    .forEach(placeTree);
   // Invalid imported relationships should not hide a person from the canvas.
   for (const group of groups) {
-    if (!subtreeWidth.has(group.id)) {
-      placeSubtree(group, forestLeft);
-      forestLeft += measureSubtree(group) + ROOT_GAP;
-    }
+    if (!measured.has(group.id)) placeTree(group);
   }
 
+  const hiddenGroups = collapsedDescendantGroups(links, collapsedGroups);
   const generations = [...new Set(groups.map((group) => group.generation))].sort(
     (a, b) => a - b,
   );
   const generationLanes: GenerationLane[] = [];
   let laneY = 42;
   for (const generation of generations) {
-    const lane = groups
-      .filter((group) => group.generation === generation)
-      .sort((a, b) => a.x - b.x);
-    for (const group of lane) {
-      group.y = laneY;
-    }
-    generationLanes.push({ generation, y: laneY });
-    laneY += Math.max(...lane.map((group) => group.height)) + GENERATION_GAP;
+    const lane = groups.filter((group) => group.generation === generation);
+    for (const group of lane) group.y = laneY + (stackOffset.get(group.id) || 0);
+    const visible = lane.filter((group) => !hiddenGroups.has(group.id));
+    const bottom = Math.max(laneY, ...visible.map((group) => group.y + group.height));
+    generationLanes.push({ generation, y: laneY, bottom });
+    laneY = bottom + GENERATION_GAP;
   }
 
   return {
@@ -419,4 +496,53 @@ export function layoutFamily(
       groups.flatMap((group) => group.people.map((person) => person.id)),
     ),
   };
+}
+
+export type FamilyConnector = {
+  id: string;
+  source: string;
+  targets: string[];
+  lines: Array<{ d: string; dashed: boolean }>;
+};
+
+/** Lines from each household to its children, in the coordinates of the layout. */
+export function familyConnectors(
+  groups: Household[],
+  links: FamilyLink[],
+  lanes: GenerationLane[],
+): FamilyConnector[] {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const laneBottom = new Map(lanes.map((lane) => [lane.generation, lane.bottom]));
+  const bySource = new Map<string, FamilyLink[]>();
+  for (const link of links) {
+    if (!byId.has(link.source) || !byId.has(link.target)) continue;
+    const key = `${link.source}-family-bus-${link.branchType === 'source-context' ? 'context' : 'direct'}`;
+    bySource.set(key, [...(bySource.get(key) || []), link]);
+  }
+
+  return [...bySource].map(([id, siblings]) => {
+    const source = byId.get(siblings[0].source)!;
+    const context = siblings[0].branchType === 'source-context';
+    const sourceX = source.x + source.width / 2;
+    const sourceY = source.y + source.height;
+    // Below every card of the parents' generation, so no line crosses one.
+    const busY = (laneBottom.get(source.generation) ?? sourceY) + (context ? 66 : 50);
+    const xs: number[] = [];
+    const lines = siblings.map((link) => {
+      const target = byId.get(link.target)!;
+      const x = target.stacked ? target.x - STACK_RAIL / 2 : target.x + target.width / 2;
+      xs.push(x);
+      return {
+        d: target.stacked
+          ? `M${x} ${busY}V${target.y + 28}H${target.x}`
+          : `M${x} ${busY}V${target.y}`,
+        dashed: link.branchType !== 'direct',
+      };
+    });
+    lines.unshift({
+      d: `M${sourceX} ${sourceY}V${busY}M${Math.min(sourceX, ...xs)} ${busY}H${Math.max(sourceX, ...xs)}`,
+      dashed: context,
+    });
+    return { id, source: source.id, targets: siblings.map((link) => link.target), lines };
+  });
 }

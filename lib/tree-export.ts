@@ -1,5 +1,10 @@
 import { memberBranchName, memberName, memberYearRange, type Member } from './family.ts';
-import type { FamilyLink, GenerationLane, Household } from './tree-layout.ts';
+import {
+  familyConnectors,
+  type FamilyLink,
+  type GenerationLane,
+  type Household,
+} from './tree-layout.ts';
 
 const PADDING = 60;
 const TITLE_HEIGHT = 110;
@@ -38,7 +43,6 @@ export function drawTree({
   fontCss?: string;
 }): TreeDrawing {
   const shown = groups.filter((group) => !hidden.has(group.id));
-  const byId = new Map(shown.map((group) => [group.id, group]));
   const minX = Math.min(...shown.map((group) => group.x)) - LANE_WIDTH;
   const minY = Math.min(...shown.map((group) => group.y));
   const maxX = Math.max(...shown.map((group) => group.x + group.width));
@@ -70,32 +74,12 @@ export function drawTree({
     text(minX + dx, lane.y + dy + 24, 13, 700, '#8d7559', `ĐỜI THỨ ${lane.generation}`);
   }
 
-  const bySource = new Map<string, FamilyLink[]>();
-  for (const link of links) {
-    if (!byId.has(link.source) || !byId.has(link.target)) continue;
-    const key = `${link.source}|${link.branchType === 'source-context'}`;
-    bySource.set(key, [...(bySource.get(key) || []), link]);
-  }
-  const path = (d: string, dashed: boolean) =>
-    out.push(
-      `<path d="${d}" fill="none" stroke="${LINE}" stroke-width="1.5"${dashed ? ' stroke-dasharray="5 5"' : ''}/>`,
-    );
-  for (const siblings of bySource.values()) {
-    const source = byId.get(siblings[0].source)!;
-    const context = siblings[0].branchType === 'source-context';
-    const sourceX = source.x + source.width / 2 + dx;
-    const sourceY = source.y + source.height + dy;
-    const busY = sourceY + (context ? 60 : 48);
-    const xs = siblings.map((link) => {
-      const target = byId.get(link.target)!;
-      const x = target.x + target.width / 2 + dx;
-      path(`M${x} ${busY}V${target.y + dy}`, link.branchType !== 'direct');
-      return x;
-    });
-    path(
-      `M${sourceX} ${sourceY}V${busY}M${Math.min(sourceX, ...xs)} ${busY}H${Math.max(sourceX, ...xs)}`,
-      context,
-    );
+  for (const connector of familyConnectors(shown, links, lanes)) {
+    for (const line of connector.lines) {
+      out.push(
+        `<path d="${line.d}" transform="translate(${dx} ${dy})" fill="none" stroke="${LINE}" stroke-width="1.5"${line.dashed ? ' stroke-dasharray="5 5"' : ''}/>`,
+      );
+    }
   }
 
   for (const group of shown) {

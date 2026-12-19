@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { seedMembers } from '../lib/family.ts';
 import { computeFamilyStats } from '../lib/genealogy/family-stats.ts';
 import { drawTree, imageScale } from '../lib/tree-export.ts';
-import { collapsedDescendantGroups, layoutFamily } from '../lib/tree-layout.ts';
+import { collapsedDescendantGroups, familyConnectors, layoutFamily } from '../lib/tree-layout.ts';
 import { collapseAtGeneration, FULL_TREE, scopeMembers } from '../lib/tree-view.ts';
 
 const person = (id, gender, parents = [], extra = {}) => ({
@@ -86,4 +86,48 @@ test('the exported drawing escapes names and stays inside browser limits', () =>
   assert.ok(!/NaN|undefined|Infinity/.test(drawing.svg));
   const scale = imageScale(40_000, 2_000);
   assert.ok(40_000 * scale <= 16_000);
+});
+
+test('the compact tree is far narrower, without overlaps or crossed cards', () => {
+  const widthOf = (model) =>
+    Math.max(...model.groups.map((group) => group.x + group.width)) -
+    Math.min(...model.groups.map((group) => group.x));
+  const wide = layoutFamily(seedMembers);
+  const model = layoutFamily(seedMembers, [], { compact: true });
+  assert.ok(widthOf(model) < widthOf(wide) / 2);
+  assert.equal(model.groups.length, wide.groups.length);
+
+  for (const { groups, links, generationLanes } of [wide, model]) {
+    const inside = (low, high, start, end) => low < end - 0.5 && high > start + 0.5;
+    for (const a of groups) {
+      for (const b of groups) {
+        if (a.id >= b.id) continue;
+        assert.ok(
+          !inside(a.x, a.x + a.width, b.x, b.x + b.width) ||
+            !inside(a.y, a.y + a.height, b.y, b.y + b.height),
+          `${a.id} overlaps ${b.id}`,
+        );
+      }
+    }
+    for (const { id, lines } of familyConnectors(groups, links, generationLanes)) {
+      for (const { d } of lines) {
+        let x = 0;
+        let y = 0;
+        for (const [, command, rest] of d.matchAll(/([MVH])([^MVH]+)/g)) {
+          const values = rest.trim().split(' ').map(Number);
+          const next = command === 'M' ? values : command === 'V' ? [x, values[0]] : [values[0], y];
+          if (command !== 'M') {
+            for (const group of groups) {
+              assert.ok(
+                !inside(Math.min(x, next[0]), Math.max(x, next[0]), group.x, group.x + group.width) ||
+                  !inside(Math.min(y, next[1]), Math.max(y, next[1]), group.y, group.y + group.height),
+                `${id} crosses ${group.id}`,
+              );
+            }
+          }
+          [x, y] = next;
+        }
+      }
+    }
+  }
 });

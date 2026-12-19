@@ -96,6 +96,8 @@ export function TreeOptions({
   depth,
   onDepthChange,
   maxGeneration,
+  compact,
+  onCompactChange,
   drawing,
 }: {
   members: Member[];
@@ -104,6 +106,8 @@ export function TreeOptions({
   depth: string;
   onDepthChange: (depth: string) => void;
   maxGeneration: number;
+  compact: boolean;
+  onCompactChange: (compact: boolean) => void;
   drawing: () => Drawing;
 }) {
   const [busy, setBusy] = useState(false);
@@ -154,6 +158,10 @@ export function TreeOptions({
             ]}
           />
         </div>
+        <label className="tree-options-check" htmlFor="tree-compact">
+          <Checkbox id="tree-compact" checked={compact} onCheckedChange={onCompactChange} />
+          Thu hẹp cây: xếp dọc anh em chưa có con
+        </label>
         <label className="tree-options-check" htmlFor="tree-hide-spouses">
           <Checkbox
             id="tree-hide-spouses"
