@@ -89,6 +89,9 @@ function messageFor(error: unknown, context: 'connection' | 'write' = 'connectio
       ? 'Firestore từ chối dữ liệu cần ghi. Hãy tải lại trang để đồng bộ quyền và thử lại.'
       : 'Tài khoản này chưa được cấp quyền quản trị gia phả.';
   }
+  if (code.includes('resource-exhausted')) {
+    return 'Hôm nay đã hết lượt truy cập dữ liệu miễn phí của Firebase. Lượt mới có lại vào khoảng 14–15 giờ chiều, khi đó hãy tải lại trang.';
+  }
   if (code.includes('popup-closed-by-user')) {
     return 'Đăng nhập đã được đóng trước khi hoàn tất.';
   }
@@ -198,7 +201,7 @@ export function FamilyProvider({ children }: { children: ReactNode }) {
             // Records already on screen are newer than the bundled ones.
             setDataStatus({
               mode: 'demo',
-              message: `Không thể tải Firestore (${messageFor(error)}). Đang hiển thị dữ liệu đã lưu trước đó.`,
+              message: `${messageFor(error)} Đang hiển thị dữ liệu đã lưu trước đó.`,
             });
           },
         );
