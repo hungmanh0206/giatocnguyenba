@@ -1,3 +1,4 @@
+import './genealogy-tools.css';
 import { TreePage } from '@/components/genealogy/tree';
 import { Suspense } from 'react';
 export default function Page() {

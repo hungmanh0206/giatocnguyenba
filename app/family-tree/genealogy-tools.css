@@ -1,0 +1,133 @@
+/* Kinship lookup, statistics and display options of the family tree page. */
+.person-picker { display: grid; gap: 6px; min-width: 0; }
+.person-picker > label, .tree-options-field > span { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.person-picker-input { width: 100%; min-height: 44px; border-radius: var(--radius-md); background: #fff; }
+.person-picker-item { gap: 10px; padding-block: 7px; }
+.person-picker-item .avatar { width: 32px; height: 32px; flex: 0 0 32px; }
+.person-picker-item > span:nth-child(2) { display: grid; min-width: 0; }
+.person-picker-item strong { font-size: 14px; font-weight: 600; }
+.person-picker-item small { color: var(--text-secondary); font-size: 12px; }
+
+.kinship-pickers { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 12px; }
+.kinship-swap { height: 44px; border-radius: var(--radius-md); background: #fff; font-size: 14px; }
+.kinship-message { margin-top: 24px; padding: 32px 20px; border: 1px dashed var(--border-strong); border-radius: 8px; background: #fffdf8; color: var(--text-secondary); font-size: 15px; text-align: center; }
+.kinship-result { margin-top: 24px; padding: 24px; border: 1px solid #ddd1be; border-radius: 8px; background: #fffdf8; }
+.kinship-terms { display: grid; grid-template-columns: 1fr 1fr; }
+.kinship-term + .kinship-term { padding-left: 24px; border-left: 1px solid var(--border); }
+.kinship-term p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+.kinship-term p b { color: var(--foreground); font-weight: 600; }
+.kinship-term > strong { display: block; margin-top: 6px; color: var(--primary); font-size: 26px; font-weight: 700; line-height: 1.35; }
+.kinship-summary { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.6; }
+.kinship-uncertain { margin-top: 14px; padding: 12px 16px; border-radius: 6px; background: #fff3dc; font-size: 14px; line-height: 1.6; }
+.kinship-uncertain a, .stats-card a:not(.stats-bars a), .tree-connection a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.kinship-path-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
+.kinship-path-heading h2, .stats-card h2 { font-size: 17px; font-weight: 700; }
+.kinship-path { margin-top: 12px; }
+.kinship-path li { position: relative; }
+.kinship-path li + li { padding-top: 30px; }
+.kinship-path li + li::before { position: absolute; top: 0; left: 27px; height: 30px; border-left: 2px solid #cdb691; content: ''; }
+.kinship-path-relation { position: absolute; top: 4px; left: 42px; color: #7f552a; font-size: 13px; font-weight: 600; }
+.kinship-path li > a { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.kinship-path li > a:hover { border-color: #bda477; }
+.kinship-path li.is-ancestor > a { border-color: #a7703f; background: #fff5e4; }
+.kinship-path .avatar { width: 32px; height: 32px; flex: 0 0 32px; }
+.kinship-path a > span:last-child { display: grid; }
+.kinship-path strong { font-size: 14px; font-weight: 600; }
+.kinship-path small { color: var(--text-secondary); font-size: 12px; }
+.kinship-guide { margin-top: 24px; border: 1px solid #ddd1be; border-radius: 8px; background: #fffdf8; }
+.kinship-guide > summary { padding: 16px 20px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.kinship-guide > p { padding: 0 20px 14px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.stats-table-wrap { overflow-x: auto; }
+.stats-table-wrap table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; text-align: left; }
+.stats-table-wrap :is(th, td) { padding: 10px 20px; border-top: 1px solid var(--border); font-weight: 400; }
+.stats-table-wrap thead th { color: var(--text-secondary); font-size: 13px; }
+.stats-table-wrap tbody th { font-weight: 600; }
+
+.stats-tiles { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #ddd1be; border-radius: 8px; overflow: hidden; background: #e5dccb; gap: 1px; }
+.stats-tile { padding: 16px 20px; background: #fffdf8; }
+.stats-tile dt { color: var(--text-secondary); font-size: 13px; }
+.stats-tile dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 2px; font-size: 26px; font-weight: 700; }
+.stats-tile small { color: var(--text-secondary); font-size: 13px; font-weight: 400; }
+.stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.stats-card { min-width: 0; padding: 20px; border: 1px solid #ddd1be; border-radius: 8px; background: #fffdf8; }
+.stats-card-wide { grid-column: 1 / -1; }
+.stats-card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.stats-hint { margin-top: 4px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.stats-legend { display: flex; gap: 16px; font-size: 13px; }
+.stats-legend li { display: flex; align-items: center; gap: 6px; }
+.stats-legend i { width: 12px; height: 12px; border-radius: 3px; }
+:is(.stats-legend, .stats-bar-fill) i { background: #8a8378; }
+:is(.stats-legend, .stats-bar-fill) i.is-male { background: #1f7fb0; }
+:is(.stats-legend, .stats-bar-fill) i.is-female { background: #b5492f; }
+.stats-bars { margin-top: 12px; }
+:is(.stats-bars a, .stats-missing summary, .stats-missing-done) { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px; align-items: center; gap: 14px; min-height: 40px; padding: 4px 8px; border-radius: 6px; }
+.stats-bars a { grid-template-columns: 56px minmax(0, 1fr) 150px; }
+:is(.stats-bars a, .stats-missing summary):hover { background: #f9f1e4; }
+.stats-bar-label { font-size: 14px; font-weight: 600; }
+.stats-bar-track { display: block; min-width: 0; }
+.stats-bar-fill { display: flex; height: 18px; gap: 2px; }
+.stats-bar-fill i { flex-basis: 0; min-width: 2px; }
+.stats-bar-fill i:last-child { border-radius: 0 4px 4px 0; }
+.stats-bar-value { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stats-bar-value small { margin-left: 8px; color: var(--text-secondary); font-size: 13px; font-weight: 400; }
+.stats-columns { display: flex; align-items: flex-end; gap: 4px; margin-top: 16px; }
+.stats-columns li { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: center; }
+.stats-columns i { width: 100%; max-width: 30px; border-radius: 4px 4px 0 0; background: #a7703f; }
+.stats-columns li:hover i { background: var(--primary); }
+.stats-column-value { font-size: 13px; font-weight: 600; }
+.stats-column-label { width: 100%; padding-top: 6px; border-top: 1px solid var(--border-strong); color: var(--text-secondary); font-size: 12px; text-align: center; }
+.stats-facts { display: grid; gap: 12px; margin-top: 16px; font-size: 15px; }
+.stats-facts dt { color: var(--text-secondary); font-size: 13px; }
+.stats-families { margin-top: 10px; font-size: 14px; }
+.stats-families li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; padding: 9px 0; border-top: 1px solid var(--border); }
+.stats-families li:first-child { border-top: 0; }
+.stats-families span { color: var(--text-secondary); }
+.stats-missing { margin-top: 10px; }
+.stats-missing summary { cursor: pointer; list-style: none; }
+.stats-missing summary::-webkit-details-marker { display: none; }
+.stats-missing summary .stats-bar-label::before { display: inline-block; width: 16px; content: '›'; transition: transform 150ms; }
+.stats-missing details[open] summary .stats-bar-label::before { transform: rotate(90deg) translateY(4px); }
+.stats-missing-done .stats-bar-label { padding-left: 16px; }
+.stats-missing .stats-bar-track { height: 8px; border-radius: 4px; background: #ece2d1; }
+.stats-meter { display: block; height: 100%; border-radius: 4px; background: #a7703f; }
+.stats-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; max-height: 300px; overflow-y: auto; padding: 8px 8px 16px 24px; font-size: 14px; }
+.stats-people li { padding: 4px 0; }
+.stats-people small { margin-left: 8px; color: var(--text-secondary); }
+
+/* Same box as the two selects beside it. */
+.tree-options-trigger { align-self: stretch; height: auto; min-height: 36px; gap: 8px; padding-inline: 14px; border-radius: var(--radius-md); background: #fff; font-size: 14px; }
+.tree-options-trigger .heritage-icon { width: 20px; height: 20px; object-fit: contain; }
+.tree-options-trigger[data-active='true'] { border-color: var(--primary); color: var(--primary); }
+.tree-options { width: 300px; gap: 14px; padding: 16px; }
+.tree-options-field { display: grid; gap: 6px; }
+.tree-options-field .choice { width: 100%; }
+.tree-options-check { display: flex; min-height: 28px; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.tree-options-export { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tree-options-export :is(p, small) { grid-column: 1 / -1; color: var(--text-secondary); font-size: 13px; }
+.tree-connection { max-width: min(460px, calc(100% - 40px)); line-height: 1.5; }
+.quick-actions { display: grid; gap: 8px; }
+
+@media (max-width: 900px) {
+  .family-tree-page .tree-toolbar-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .stats-tiles { grid-template-columns: repeat(2, 1fr); }
+  .stats-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .genealogy-tabs > a { padding-inline: 4px; font-size: 13px; white-space: nowrap; }
+  .genealogy-tabs > a .heritage-icon { display: none; }
+  .kinship-pickers { grid-template-columns: minmax(0, 1fr); }
+  .kinship-result { padding: 18px 16px; }
+  .kinship-terms { grid-template-columns: 1fr; gap: 16px; }
+  .kinship-term + .kinship-term { padding: 16px 0 0; border-top: 1px solid var(--border); border-left: 0; }
+  .stats-tile { padding: 12px 14px; }
+  .stats-columns { gap: 3px; }
+  .stats-column-label { height: 25px; overflow: visible; font-size: 11px; white-space: nowrap; }
+  .stats-columns.is-dense li:nth-child(even) .stats-column-label { color: transparent; }
+  .tree-options-trigger { width: 40px; padding: 0; }
+  .tree-options-trigger > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stats-card { padding: 16px 12px; }
+  .stats-bars a { grid-template-columns: 48px minmax(0, 1fr) 96px; gap: 8px; padding-inline: 4px; }
+  :is(.stats-missing summary, .stats-missing-done) { grid-template-columns: 1fr auto; gap: 6px 12px; padding-block: 10px; }
+  .stats-missing .stats-bar-track { grid-row: 2; grid-column: 1 / -1; }
+  .stats-bar-value small { margin-left: 4px; font-size: 12px; }
+}

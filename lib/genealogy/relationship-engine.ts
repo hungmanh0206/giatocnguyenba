@@ -532,7 +532,9 @@ export function getRelationship(
       );
       const commonAncestor = findCommonAncestor(first.id, second.id, members);
       const parentAge = ageComparedTo(firstParentLink.parent, secondParentLink.parent);
-      const firstAge = ageComparedTo(first, second);
+      // Cousins rank by their parents' order, not by their own ages: the child
+      // of the older sibling is anh/chị even when born later.
+      const firstAge = parentAge;
       const secondAge = firstAge === 'older' ? 'younger' : firstAge === 'younger' ? 'older' : 'unknown';
       const side = firstParentLink.parent.gender === 'male' && secondParentLink.parent.gender === 'male'
         ? 'paternal' as const
@@ -581,15 +583,15 @@ export function getRelationship(
         ? ` ${memberName(first)} thuộc nhánh ${personABranch}, còn ${memberName(second)} thuộc nhánh ${personBBranch}.`
         : '';
       const ageDetail = firstAge === 'unknown'
-        ? ' Chưa có đủ năm sinh hoặc thứ tự sinh để xác định ai nên xưng anh/chị/em họ.'
-        : ` ${memberName(first)} ${firstAge === 'older' ? 'lớn tuổi hơn' : 'nhỏ tuổi hơn'} ${memberName(second)} nên cách xưng hô anh/em họ đã được xác định.`;
+        ? ' Chưa có đủ năm sinh hoặc thứ tự sinh của cha/mẹ hai bên để xác định ai nên xưng anh/chị/em họ.'
+        : ` Cha/mẹ của ${memberName(first)} là bậc ${firstAge === 'older' ? 'trên' : 'dưới'} nên ${memberName(first)} là ${cousinTerm(first.gender, firstAge)}, không phụ thuộc tuổi của hai người.`;
       return relationshipBase(first, second, members, {
         status: 'EXACT',
         relationshipCode,
-        relationshipFromAToB: cousinTerm(firstAge),
-        relationshipFromBToA: cousinTerm(secondAge),
-        kinshipTermAtoB: cousinTerm(firstAge),
-        kinshipTermBtoA: cousinTerm(secondAge),
+        relationshipFromAToB: cousinTerm(first.gender, firstAge),
+        relationshipFromBToA: cousinTerm(second.gender, secondAge),
+        kinshipTermAtoB: cousinTerm(first.gender, firstAge),
+        kinshipTermBtoA: cousinTerm(second.gender, secondAge),
         generationDifference: 0,
         paternalOrMaternal: side,
         bloodRelation: true,
@@ -601,7 +603,7 @@ export function getRelationship(
             ? ['Chưa có thứ tự sinh hoặc năm sinh đủ để xác định nhánh con bác/con chú.']
             : []),
           ...(firstAge === 'unknown'
-            ? ['Chưa có thứ tự sinh hoặc năm sinh đủ để xác định cách xưng hô anh/em họ.']
+            ? ['Chưa có thứ tự sinh hoặc năm sinh của cha/mẹ hai bên để xác định cách xưng hô anh/em họ.']
             : []),
         ],
         addressingStatus: firstAge === 'unknown' ? 'AMBIGUOUS' : 'EXACT',

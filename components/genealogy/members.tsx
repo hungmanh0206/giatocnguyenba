@@ -110,7 +110,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean }) {
             value={generation}
             onChange={setGeneration}
             options={generationOptions.filter(
-              (o) => o.value === 'all' || Number(o.value) <= 5,
+              (o) => o.value === 'all' || Number(o.value) <= generationCount,
             )}
           />
         </div>
@@ -465,10 +465,12 @@ export function QuickView({
   person,
   onClose,
   onSelect,
+  onShowBranch,
 }: {
   person: Member | null;
   onClose: () => void;
   onSelect: (p: Member) => void;
+  onShowBranch?: (p: Member) => void;
 }) {
   const { members } = useFamily();
   const mobile = useIsMobile();
@@ -506,6 +508,25 @@ export function QuickView({
   );
   const actions = (
     <div className="quick-actions">
+      {onShowBranch && (
+        <Button
+          className="action-button w-full"
+          variant="outline"
+          onClick={() => onShowBranch(person)}
+        >
+          <HeritageIcon name="branch" size={20} />
+          Chỉ xem nhánh này
+        </Button>
+      )}
+      <Button
+        className="action-button w-full"
+        variant="outline"
+        render={<Link href={`/family-tree?tab=kinship&a=${person.id}`} />}
+        nativeButton={false}
+      >
+        <HeritageIcon name="people" size={20} />
+        Tra cứu danh xưng
+      </Button>
       <Button
         className="action-button w-full"
         render={<Link href={`/members/${person.id}`} />}

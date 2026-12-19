@@ -85,10 +85,10 @@ export function siblingTerm(
   return `${core}${qualifier}`;
 }
 
-export function cousinTerm(age: RelativeAge) {
-  if (age === 'older') return 'anh họ';
+export function cousinTerm(gender: Member['gender'], age: RelativeAge) {
+  if (age === 'older') return byGender(gender, 'anh họ', 'chị họ', 'anh/chị họ');
   if (age === 'younger') return 'em họ';
-  return 'anh/em họ';
+  return byGender(gender, 'anh/em họ', 'chị/em họ', 'anh/chị/em họ');
 }
 
 export function auntOrUncleTerm({
